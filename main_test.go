@@ -79,55 +79,100 @@ func TestRun(t *testing.T) {
 		{"uint8 overflow", "255 u8 1 +", []any{uint8(0)}, ""},
 		{"int8 max", "i8max", []any{int8(math.MaxInt8)}, ""},
 		{"int32 overflow", "i32max 1 +", []any{int32(math.MinInt32)}, ""},
+
+		// Builtin stack depth variable ($#)
+		{"depth empty", "$#", []any{uint64(0)}, ""},
+		{"depth non-empty", "10 20 30 $#", []any{uint64(10), uint64(20), uint64(30), uint64(3)}, ""},
+		{"depth in block", "1 2 { $# } @", []any{uint64(1), uint64(2), uint64(2)}, ""},
+		{"depth with trailing comment", "1 2 $# # comment", []any{uint64(1), uint64(2), uint64(2)}, ""},
 	}
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
 			var stack Stack
-			vars := make(map[string]Num)
+			vars := make(map[string]any)
 			input := stringInput(tc.script)
 			_, err := run(&stack, vars, input)
+			assertRunResult(t, &stack, err, tc.expectedStack, tc.expectedErr)
+		})
+	}
+}
 
-			if tc.expectedErr != "" {
-				if err == nil {
-					t.Fatalf("expected error %q, but got none", tc.expectedErr)
-				}
-				if !strings.Contains(err.Error(), tc.expectedErr) {
-					t.Fatalf("expected error to contain %q, but got %q", tc.expectedErr, err.Error())
-				}
-				return
-			}
+func assertRunResult(t *testing.T, stack *Stack, err error, expectedStack []any, expectedErr string) {
+	t.Helper()
+	if expectedErr != "" {
+		if err == nil {
+			t.Fatalf("expected error %q, but got none", expectedErr)
+		}
+		if !strings.Contains(err.Error(), expectedErr) {
+			t.Fatalf("expected error to contain %q, but got %q", expectedErr, err.Error())
+		}
+		return
+	}
 
-			if err != nil && err != io.EOF {
-				t.Fatalf("unexpected error: %v", err)
-			}
+	if err != nil && err != io.EOF {
+		t.Fatalf("unexpected error: %v", err)
+	}
 
-			if len(tc.expectedStack) != stack.Len() {
-				t.Fatalf("expected stack length %d, but got %d. Stack: %s", len(tc.expectedStack), stack.Len(), stack.List())
-			}
+	if len(expectedStack) != stack.Len() {
+		t.Fatalf("expected stack length %d, but got %d. Stack: %s", len(expectedStack), stack.Len(), stack.List())
+	}
 
-			for i, expected := range tc.expectedStack {
-				got := stack.At(i).val
-				if fexp, ok := expected.(float64); ok {
-					if fgot, ok2 := got.(float64); ok2 {
-						if math.IsNaN(fexp) {
-							if !math.IsNaN(fgot) {
-								t.Errorf("stack item %d: expected NaN, but got %v", i, fgot)
-							}
-						} else if math.IsInf(fexp, 0) {
-							if fexp != fgot {
-								t.Errorf("stack item %d: expected %v, but got %v", i, fexp, fgot)
-							}
-						} else if !floatEquals(fexp, fgot) {
-							t.Errorf("stack item %d: expected %v, but got %v", i, fexp, fgot)
-						}
-					} else {
-						t.Errorf("stack item %d: expected type float64, but got %T", i, got)
+	for i, expected := range expectedStack {
+		got := stack.s[i]
+		if num, ok := got.(Num); ok {
+			got = num.val
+		}
+		if fexp, ok := expected.(float64); ok {
+			if fgot, ok2 := got.(float64); ok2 {
+				if math.IsNaN(fexp) {
+					if !math.IsNaN(fgot) {
+						t.Errorf("stack item %d: expected NaN, but got %v", i, fgot)
 					}
-				} else if !reflect.DeepEqual(expected, got) {
-					t.Errorf("stack item %d: expected %v (%T), but got %v (%T)", i, expected, expected, got, got)
+				} else if math.IsInf(fexp, 0) {
+					if fexp != fgot {
+						t.Errorf("stack item %d: expected %v, but got %v", i, fexp, fgot)
+					}
+				} else if !floatEquals(fexp, fgot) {
+					t.Errorf("stack item %d: expected %v, but got %v", i, fexp, fgot)
 				}
+			} else {
+				t.Errorf("stack item %d: expected type float64, but got %T", i, got)
 			}
+		} else if !reflect.DeepEqual(expected, got) {
+			t.Errorf("stack item %d: expected %v (%T), but got %v (%T)", i, expected, expected, got, got)
+		}
+	}
+}
+
+func TestStdlibSum(t *testing.T) {
+	testCases := []struct {
+		name          string
+		script        string
+		expectedStack []any
+	}{
+		{"empty stack", "@sum", []any{uint64(0)}},
+		{"single value", "42 @sum", []any{uint64(42)}},
+		{"single float32", "1.5 f32 @sum", []any{float32(1.5)}},
+		{"multiple ints", "1 2 3 4 5 @sum", []any{uint64(15)}},
+		{"negative ints", "10 -3 -2 @sum", []any{int64(5)}},
+		{"mixed int and float", "1 2.5 3 @sum", []any{float64(6.5)}},
+		{"typed int32", "10 i32 20 i32 30 i32 @sum", []any{int32(60)}},
+		{"inside DoN", "3 { 1 2 @sum } @DoN", []any{uint64(9)}},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			var stack Stack
+			vars := make(map[string]any)
+			stdlibInput, cleanup := fileInput("stdlib.bits")
+			defer cleanup()
+			if _, err := run(&stack, vars, stdlibInput); err != nil {
+				t.Fatalf("failed to load stdlib.bits: %v", err)
+			}
+
+			_, err := run(&stack, vars, stringInput(tc.script))
+			assertRunResult(t, &stack, err, tc.expectedStack, "")
 		})
 	}
 }
@@ -148,6 +193,11 @@ func TestTokenize(t *testing.T) {
 			name:           "all operators",
 			script:         "<< >> ** * / - + ^ | & ~ !",
 			expectedTokens: []any{OpShl, OpShr, OpExp, OpMul, OpDiv, OpSub, OpAdd, OpXor, OpOr, OpAnd, OpNot, OpNeg},
+		},
+		{
+			name:           "stack depth var with comment",
+			script:         "1 $# # comment",
+			expectedTokens: []any{uint64(1), OpUseVar("#")},
 		},
 		{
 			name:        "syntax error",

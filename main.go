@@ -22,7 +22,7 @@ var reBinNumber = regexp.MustCompile(`(?i)^[+-]?0b[01]+(\.[01]*)?(p[+-]?\d+)?`)
 var reComment = regexp.MustCompile(`(?m)^(#|//).*?$`)
 
 var reSetVar = regexp.MustCompile(`^=\w+`)
-var reUseVar = regexp.MustCompile(`^\$\w+`)
+var reUseVar = regexp.MustCompile(`^\$(\w+|#)`)
 var reExecVar = regexp.MustCompile(`^@\w+`)
 
 type OpSetVar string
@@ -459,6 +459,7 @@ type Frame struct {
 
 type CallStack struct {
 	frames []*Frame
+	stack  *Stack
 }
 
 func (s *CallStack) PushFrame(code []any) {
@@ -519,6 +520,9 @@ func (s *CallStack) GetVar(name string) any {
 		top := s.frames[len(s.frames)-1]
 		return &Block{top.code, true}
 	}
+	if name == "#" {
+		return Num{uint64(s.stack.Len()), false}
+	}
 	panic(fmt.Sprintf("no such var: %q", name))
 }
 
@@ -547,7 +551,10 @@ func run(stack *Stack, globals map[string]any, input func() (string, error)) (sk
 			return
 		}
 
-		callStack := &CallStack{[]*Frame{{tokens, 0, globals}}}
+		callStack := &CallStack{
+			frames: []*Frame{{tokens, 0, globals}},
+			stack:  stack,
+		}
 
 		for !callStack.Empty() {
 			tok := callStack.NextToken()

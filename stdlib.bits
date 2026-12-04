@@ -38,3 +38,9 @@
     swap drop
   } @>
 }=Fib
+
+// sum(): sum all values in the stack
+{
+  $# { 0 } @=
+  $# 1 - { + } @DoN
+}=sum
