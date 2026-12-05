@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"math"
 	"math/big"
+	"math/bits"
+	"strconv"
 	"strings"
 )
 
@@ -110,6 +112,20 @@ func f64Exact(f float64) string {
 		exp = (int64(expBits) - 1023) - 52
 	}
 	return floatDecimalExact(sign, man, exp)
+}
+
+func binSigFigs(n uint64) int {
+	if n == 0 {
+		return 0
+	}
+	return bits.Len64(n) - bits.TrailingZeros64(n)
+}
+
+func decSigFigs(n uint64) int {
+	if n == 0 {
+		return 0
+	}
+	return len(strings.TrimRight(strconv.FormatUint(n, 10), "0"))
 }
 
 func (s Num) String() string {
@@ -223,23 +239,28 @@ func (s Num) String() string {
 		)
 	}
 
+	var val any
+	var mag uint64
 	if s.CanInt() {
 		d := s.Int()
-		return formatTable(
-			"type", fmt.Sprintf("%T", s.val),
-			"dec", fmt.Sprintf("%d", d),
-			"hex", fmt.Sprintf("%#0*x", s.Bits()/4, d),
-			"oct", fmt.Sprintf("%#0*o", (s.Bits()+2)/3, d),
-			"bin", fmt.Sprintf("%#0*b", s.Bits(), d),
-		)
+		val = d
+		if d < 0 {
+			mag = uint64(-d)
+		} else {
+			mag = uint64(d)
+		}
+	} else {
+		d := s.Uint()
+		val = d
+		mag = d
 	}
 
-	d := s.Uint()
 	return formatTable(
 		"type", fmt.Sprintf("%T", s.val),
-		"dec", fmt.Sprintf("%d", d),
-		"hex", fmt.Sprintf("%#0*x", s.Bits()/4, d),
-		"oct", fmt.Sprintf("%#0*o", (s.Bits()+2)/3, d),
-		"bin", fmt.Sprintf("%#0*b", s.Bits(), d),
+		"dec", fmt.Sprintf("%d", val),
+		"hex", fmt.Sprintf("%#0*x", s.Bits()/4, val),
+		"oct", fmt.Sprintf("%#0*o", (s.Bits()+2)/3, val),
+		"bin", fmt.Sprintf("%#0*b", s.Bits(), val),
+		"sigfigs", fmt.Sprintf("%d (bin), %d (dec)", binSigFigs(mag), decSigFigs(mag)),
 	)
 }

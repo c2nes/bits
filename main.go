@@ -68,6 +68,7 @@ const (
 	OpEndBlock
 	OpExecute
 	OpExecuteEq
+	OpExecuteNe
 	OpExecuteLt
 	OpExecuteGt
 )
@@ -151,8 +152,9 @@ var tokenMap = []struct {
 	{"l", OpList},
 	{"{", OpStartBlock},
 	{"}", OpEndBlock},
-	// Conditional executional
+	// Conditional execution
 	{"@=", OpExecuteEq},
+	{"@!", OpExecuteNe},
 	{"@<", OpExecuteLt},
 	{"@>", OpExecuteGt},
 	// Unconditional execution
@@ -707,6 +709,11 @@ func run(stack *Stack, globals map[string]any, input func() (string, error)) (sk
 				case OpExecuteEq:
 					block := stack.PopBlock()
 					if stack.PopNum().AsFloat() == 0 {
+						callStack.PushFrame(block.body)
+					}
+				case OpExecuteNe:
+					block := stack.PopBlock()
+					if stack.PopNum().AsFloat() != 0 {
 						callStack.PushFrame(block.body)
 					}
 				case OpExecuteLt:

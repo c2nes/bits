@@ -85,6 +85,15 @@ func TestRun(t *testing.T) {
 		{"depth non-empty", "10 20 30 $#", []any{uint64(10), uint64(20), uint64(30), uint64(3)}, ""},
 		{"depth in block", "1 2 { $# } @", []any{uint64(1), uint64(2), uint64(2)}, ""},
 		{"depth with trailing comment", "1 2 $# # comment", []any{uint64(1), uint64(2), uint64(2)}, ""},
+
+		// Conditional execution (@=, @!, @<, @>)
+		{"execute eq true", "0 { 42 } @=", []any{uint64(42)}, ""},
+		{"execute eq false", "1 { 42 } @=", []any{}, ""},
+		{"execute ne zero", "0 { 42 } @!", []any{}, ""},
+		{"execute ne positive", "5 { 42 } @!", []any{uint64(42)}, ""},
+		{"execute ne negative", "-5 { 42 } @!", []any{uint64(42)}, ""},
+		{"execute ne int64 min", "i64min { 42 } @!", []any{uint64(42)}, ""},
+		{"execute ne loop", "-3 { dup 1 + dup $_ @! } @", []any{int64(-3), int64(-2), int64(-1), int64(0)}, ""},
 	}
 
 	for _, tc := range testCases {
@@ -145,22 +154,12 @@ func assertRunResult(t *testing.T, stack *Stack, err error, expectedStack []any,
 	}
 }
 
-func TestStdlibSum(t *testing.T) {
-	testCases := []struct {
-		name          string
-		script        string
-		expectedStack []any
-	}{
-		{"empty stack", "@sum", []any{uint64(0)}},
-		{"single value", "42 @sum", []any{uint64(42)}},
-		{"single float32", "1.5 f32 @sum", []any{float32(1.5)}},
-		{"multiple ints", "1 2 3 4 5 @sum", []any{uint64(15)}},
-		{"negative ints", "10 -3 -2 @sum", []any{int64(5)}},
-		{"mixed int and float", "1 2.5 3 @sum", []any{float64(6.5)}},
-		{"typed int32", "10 i32 20 i32 30 i32 @sum", []any{int32(60)}},
-		{"inside DoN", "3 { 1 2 @sum } @DoN", []any{uint64(9)}},
-	}
-
+func runWithStdlib(t *testing.T, testCases []struct {
+	name          string
+	script        string
+	expectedStack []any
+}) {
+	t.Helper()
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
 			var stack Stack
@@ -175,6 +174,142 @@ func TestStdlibSum(t *testing.T) {
 			assertRunResult(t, &stack, err, tc.expectedStack, "")
 		})
 	}
+}
+
+func TestStdlibSum(t *testing.T) {
+	runWithStdlib(t, []struct {
+		name          string
+		script        string
+		expectedStack []any
+	}{
+		{"empty stack", "@sum", []any{uint64(0)}},
+		{"single value", "42 @sum", []any{uint64(42)}},
+		{"single float32", "1.5 f32 @sum", []any{float32(1.5)}},
+		{"multiple ints", "1 2 3 4 5 @sum", []any{uint64(15)}},
+		{"negative ints", "10 -3 -2 @sum", []any{int64(5)}},
+		{"mixed int and float", "1 2.5 3 @sum", []any{float64(6.5)}},
+		{"typed int32", "10 i32 20 i32 30 i32 @sum", []any{int32(60)}},
+		{"inside do_n", "3 { 1 2 @sum } @do_n", []any{uint64(9)}},
+	})
+}
+
+func TestStdlibWhile(t *testing.T) {
+	runWithStdlib(t, []struct {
+		name          string
+		script        string
+		expectedStack []any
+	}{
+		{"zero iterations", "0 { 1 + } @while", []any{}},
+		{"countdown", "5 { dup 1 - } @while", []any{uint64(5), uint64(4), uint64(3), uint64(2), uint64(1)}},
+		{"negative count up", "-3 { dup 1 + } @while", []any{int64(-3), int64(-2), int64(-1)}},
+		{"preserves stack below", "99 3 { 1 - } @while", []any{uint64(99)}},
+	})
+}
+
+func TestStdlibControlAndStack(t *testing.T) {
+	runWithStdlib(t, []struct {
+		name          string
+		script        string
+		expectedStack []any
+	}{
+		{"ifelse true", "5 { 10 } { 20 } @ifelse", []any{uint64(10)}},
+		{"ifelse false", "0 { 10 } { 20 } @ifelse", []any{uint64(20)}},
+		{"ifelse negative", "-1 { 10 } { 20 } @ifelse", []any{uint64(10)}},
+		{"over", "1 2 @over", []any{uint64(1), uint64(2), uint64(1)}},
+		{"rot", "1 2 3 @rot", []any{uint64(2), uint64(3), uint64(1)}},
+		{"nip", "1 2 @nip", []any{uint64(2)}},
+		{"tuck", "1 2 @tuck", []any{uint64(2), uint64(1), uint64(2)}},
+		{"clear", "1 2 3 @clear", []any{}},
+		{"clear empty", "@clear", []any{}},
+		{"prod empty", "@prod", []any{uint64(1)}},
+		{"prod values", "2 3 4 @prod", []any{uint64(24)}},
+		{"avg empty", "@avg", []any{uint64(0)}},
+		{"avg ints", "1 2 @avg", []any{float64(1.5)}},
+		{"avg three", "10 20 30 @avg", []any{float64(20)}},
+	})
+}
+
+func TestStdlibMath(t *testing.T) {
+	runWithStdlib(t, []struct {
+		name          string
+		script        string
+		expectedStack []any
+	}{
+		{"abs positive", "5 @abs", []any{uint64(5)}},
+		{"abs negative", "-5 @abs", []any{int64(5)}},
+		{"abs float", "-1.5 @abs", []any{float64(1.5)}},
+		{"min uints", "3 5 @min", []any{uint64(3)}},
+		{"min uints reversed", "5 3 @min", []any{uint64(3)}},
+		{"min signed", "i64min i64max @min", []any{int64(math.MinInt64)}},
+		{"min u64max", "u64max u64max 1 - @min", []any{uint64(math.MaxUint64 - 1)}},
+		{"max uints", "3 5 @max", []any{uint64(5)}},
+		{"max signed", "-10 -3 @max", []any{int64(-3)}},
+		{"max u64max", "u64max 1 - u64max @max", []any{uint64(math.MaxUint64)}},
+		{"max typed i32", "10 i32 20 i32 @max", []any{int32(20)}},
+		{"mod", "10 3 @mod", []any{uint64(1)}},
+		{"mod negative", "-10 3 @mod", []any{int64(-1)}},
+		{"gcd", "48 18 @gcd", []any{uint64(6)}},
+		{"gcd zero", "48 0 @gcd", []any{uint64(48)}},
+		{"gcd negative", "-48 18 @gcd", []any{int64(6)}},
+		{"fact 0", "0 @fact", []any{uint64(1)}},
+		{"fact 5", "5 @fact", []any{uint64(120)}},
+		{"fib 1", "1 @fib", []any{uint64(1)}},
+		{"fib 2", "2 @fib", []any{uint64(2)}},
+		{"fib 10", "10 @fib", []any{uint64(89)}},
+	})
+}
+
+func TestStdlibPopcount(t *testing.T) {
+	runWithStdlib(t, []struct {
+		name          string
+		script        string
+		expectedStack []any
+	}{
+		{"zero", "0 @popcount", []any{uint64(0)}},
+		{"seven", "7 @popcount", []any{uint64(3)}},
+		{"power of two", "1 30 << @popcount", []any{uint64(1)}},
+		{"uint64 max", "u64max @popcount", []any{uint64(64)}},
+		{"signed int8 -1", "-1 i8 @popcount", []any{uint64(8)}},
+		{"signed int64 -1", "-1 @popcount", []any{uint64(64)}},
+		{"float64 1.5", "1.5 @popcount", []any{uint64(11)}},
+		{"preserves stack below", "99 7 @popcount", []any{uint64(99), uint64(3)}},
+	})
+}
+
+func TestStdlibBitOps(t *testing.T) {
+	runWithStdlib(t, []struct {
+		name          string
+		script        string
+		expectedStack []any
+	}{
+		{"parity even", "3 @parity", []any{uint64(0)}},
+		{"parity odd", "7 @parity", []any{uint64(1)}},
+		{"mask 0", "0 @mask", []any{uint64(0)}},
+		{"mask 8", "8 @mask", []any{uint64(0xff)}},
+		{"mask 64", "64 @mask", []any{uint64(math.MaxUint64)}},
+		{"bitlen 0", "0 @bitlen", []any{uint64(0)}},
+		{"bitlen 1", "1 @bitlen", []any{uint64(1)}},
+		{"bitlen 7", "7 @bitlen", []any{uint64(3)}},
+		{"bitlen u64max", "u64max @bitlen", []any{uint64(64)}},
+		{"clz 0", "0 @clz", []any{uint64(64)}},
+		{"clz 1", "1 @clz", []any{uint64(63)}},
+		{"clz 7", "7 @clz", []any{uint64(61)}},
+		{"clz u64max", "u64max @clz", []any{uint64(0)}},
+		{"ctz 0", "0 @ctz", []any{uint64(64)}},
+		{"ctz 1", "1 @ctz", []any{uint64(0)}},
+		{"ctz 12", "12 @ctz", []any{uint64(2)}},
+		{"ctz 1<<63", "1 63 << @ctz", []any{uint64(63)}},
+		{"rotl", "0x8000000000000001 1 @rotl", []any{uint64(3)}},
+		{"rotl 0", "0x1234 0 @rotl", []any{uint64(0x1234)}},
+		{"rotr", "0x8000000000000001 1 @rotr", []any{uint64(0xc000000000000000)}},
+		{"rotr 64", "0x1234 64 @rotr", []any{uint64(0x1234)}},
+		{"bswap16", "0x1234 @bswap16", []any{uint16(0x3412)}},
+		{"bswap32", "0x12345678 @bswap32", []any{uint32(0x78563412)}},
+		{"bswap64", "0x0102030405060708 @bswap64", []any{uint64(0x0807060504030201)}},
+		{"bswap alias", "0x0102030405060708 @bswap", []any{uint64(0x0807060504030201)}},
+		{"bitrev", "0x8000000000000001 @bitrev", []any{uint64(0x8000000000000001)}},
+		{"bitrev 0x0f", "0x0f @bitrev", []any{uint64(0xf000000000000000)}},
+	})
 }
 
 func TestTokenize(t *testing.T) {
@@ -193,6 +328,11 @@ func TestTokenize(t *testing.T) {
 			name:           "all operators",
 			script:         "<< >> ** * / - + ^ | & ~ !",
 			expectedTokens: []any{OpShl, OpShr, OpExp, OpMul, OpDiv, OpSub, OpAdd, OpXor, OpOr, OpAnd, OpNot, OpNeg},
+		},
+		{
+			name:           "conditional execute operators",
+			script:         "@ @= @! @< @>",
+			expectedTokens: []any{OpExecute, OpExecuteEq, OpExecuteNe, OpExecuteLt, OpExecuteGt},
 		},
 		{
 			name:           "stack depth var with comment",
@@ -293,6 +433,33 @@ func TestSanitizeArgs(t *testing.T) {
 			sanitizeArgs()
 			if !reflect.DeepEqual(os.Args, tc.expected) {
 				t.Errorf("expected args %v, but got %v", tc.expected, os.Args)
+			}
+		})
+	}
+}
+
+func TestIntStringSigFigs(t *testing.T) {
+	testCases := []struct {
+		name           string
+		num            Num
+		expectedSigFig string
+	}{
+		{"zero uint64", Num{uint64(0), false}, "sigfigs 0 (bin), 0 (dec)"},
+		{"zero int32", Num{int32(0), true}, "sigfigs 0 (bin), 0 (dec)"},
+		{"12 uint64", Num{uint64(12), false}, "sigfigs 2 (bin), 2 (dec)"},
+		{"123400 uint64", Num{uint64(123400), false}, "sigfigs 14 (bin), 4 (dec)"},
+		{"2^30 uint32", Num{uint32(1 << 30), true}, "sigfigs 1 (bin), 10 (dec)"},
+		{"-12 int64", Num{int64(-12), false}, "sigfigs 2 (bin), 2 (dec)"},
+		{"int8 min", Num{int8(math.MinInt8), true}, "sigfigs 1 (bin), 3 (dec)"},
+		{"int64 min", Num{int64(math.MinInt64), true}, "sigfigs 1 (bin), 19 (dec)"},
+		{"uint64 max", Num{uint64(math.MaxUint64), true}, "sigfigs 64 (bin), 20 (dec)"},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			out := tc.num.String()
+			if !strings.Contains(out, tc.expectedSigFig) {
+				t.Errorf("expected output to contain %q, got:\n%s", tc.expectedSigFig, out)
 			}
 		})
 	}
