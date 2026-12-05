@@ -600,6 +600,41 @@ func TestTokenize(t *testing.T) {
 			expectedErr: `syntax error at "$"`,
 		},
 		{
+			name:        "invalid bin digits require whitespace",
+			script:      "0b123123",
+			expectedErr: `syntax error at "0b123123"`,
+		},
+		{
+			name:        "invalid bin bitstr digits require whitespace",
+			script:      "b:12312312",
+			expectedErr: `syntax error at "b:12312312"`,
+		},
+		{
+			name:        "invalid hex literal suffix",
+			script:      "0x1g",
+			expectedErr: `syntax error at "0x1g"`,
+		},
+		{
+			name:        "invalid hex bitstr suffix",
+			script:      "x:0fz",
+			expectedErr: `syntax error at "x:0fz"`,
+		},
+		{
+			name:        "invalid dec bitstr suffix",
+			script:      "d:12a",
+			expectedErr: `syntax error at "d:12a"`,
+		},
+		{
+			name:        "invalid dec suffix",
+			script:      "12abc",
+			expectedErr: `syntax error at "12abc"`,
+		},
+		{
+			name:        "invalid slice suffix",
+			script:      "0b101 :4abc",
+			expectedErr: `syntax error at ":4abc"`,
+		},
+		{
 			name:           "empty script",
 			script:         "",
 			expectedTokens: []any{},

@@ -328,6 +328,22 @@ func parseBin(s string) (any, error) {
 	return math.Copysign(math.Ldexp(float64(mantissa), int(exp)), sign), nil
 }
 
+func syntaxError(script string) (any, string, error) {
+	snippet := script
+	if len(snippet) > 20 {
+		snippet = snippet[:20] + "..."
+	}
+	return "", "", fmt.Errorf("syntax error at %q", snippet)
+}
+
+func hasTokenBoundary(script string, n int) bool {
+	if n >= len(script) {
+		return true
+	}
+	c := script[n]
+	return !((c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_' || c == '.')
+}
+
 func popToken(script string) (any, string, error) {
 	script = strings.TrimSpace(script)
 	if script == "" {
@@ -340,34 +356,49 @@ func popToken(script string) (any, string, error) {
 	}
 
 	if bs := reHexBitStr.FindString(script); bs != "" {
+		if !hasTokenBoundary(script, len(bs)) {
+			return syntaxError(script)
+		}
 		val, err := parseBitString(bs, 16, 4)
 		return val, script[len(bs):], err
 	}
 
 	if bs := reBinBitStr.FindString(script); bs != "" {
+		if !hasTokenBoundary(script, len(bs)) {
+			return syntaxError(script)
+		}
 		val, err := parseBitString(bs, 2, 1)
 		return val, script[len(bs):], err
 	}
 
 	if bs := reDecBitStr.FindString(script); bs != "" {
+		if !hasTokenBoundary(script, len(bs)) {
+			return syntaxError(script)
+		}
 		val, err := parseBitString(bs, 10, 0)
 		return val, script[len(bs):], err
 	}
 
-	num := reHexNumber.FindString(script)
-	if num != "" {
+	if num := reHexNumber.FindString(script); num != "" {
+		if !hasTokenBoundary(script, len(num)) {
+			return syntaxError(script)
+		}
 		val, err := parseHex(num)
 		return val, script[len(num):], err
 	}
 
-	num = reBinNumber.FindString(script)
-	if num != "" {
+	if num := reBinNumber.FindString(script); num != "" {
+		if !hasTokenBoundary(script, len(num)) {
+			return syntaxError(script)
+		}
 		val, err := parseBin(num)
 		return val, script[len(num):], err
 	}
 
-	num = reDecNumber.FindString(script)
-	if num != "" {
+	if num := reDecNumber.FindString(script); num != "" {
+		if !hasTokenBoundary(script, len(num)) {
+			return syntaxError(script)
+		}
 		val, err := parseDec(num)
 		return val, script[len(num):], err
 	}
@@ -383,6 +414,9 @@ func popToken(script string) (any, string, error) {
 	}
 
 	if s := reSliceHigh.FindString(script); s != "" {
+		if !hasTokenBoundary(script, len(s)) {
+			return syntaxError(script)
+		}
 		length, err := strconv.ParseUint(s[2:], 10, 64)
 		if err != nil {
 			return nil, "", err
@@ -391,6 +425,9 @@ func popToken(script string) (any, string, error) {
 	}
 
 	if s := reSliceRange.FindString(script); s != "" {
+		if !hasTokenBoundary(script, len(s)) {
+			return syntaxError(script)
+		}
 		parts := strings.Split(s[1:], ":")
 		hi, err := strconv.ParseUint(parts[0], 10, 64)
 		if err != nil {
@@ -404,6 +441,9 @@ func popToken(script string) (any, string, error) {
 	}
 
 	if s := reSliceLen.FindString(script); s != "" {
+		if !hasTokenBoundary(script, len(s)) {
+			return syntaxError(script)
+		}
 		length, err := strconv.ParseUint(s[1:], 10, 64)
 		if err != nil {
 			return nil, "", err
@@ -427,15 +467,15 @@ func popToken(script string) (any, string, error) {
 
 	for _, e := range tokenMap {
 		if strings.HasPrefix(script, e.s) {
-			return e.v, script[len(e.s):], nil
+			last := e.s[len(e.s)-1]
+			isWord := (last >= 'a' && last <= 'z') || (last >= 'A' && last <= 'Z') || (last >= '0' && last <= '9')
+			if !isWord || hasTokenBoundary(script, len(e.s)) {
+				return e.v, script[len(e.s):], nil
+			}
 		}
 	}
 
-	snippet := script
-	if len(snippet) > 20 {
-		snippet = snippet[:20] + "..."
-	}
-	return "", "", fmt.Errorf("syntax error at %q", snippet)
+	return syntaxError(script)
 }
 
 func tokenize(script string) ([]any, error) {
