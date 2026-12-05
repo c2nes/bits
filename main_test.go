@@ -86,6 +86,29 @@ func TestRun(t *testing.T) {
 		{"depth in block", "1 2 { $# } @", []any{uint64(1), uint64(2), uint64(2)}, ""},
 		{"depth with trailing comment", "1 2 $# # comment", []any{uint64(1), uint64(2), uint64(2)}, ""},
 
+		// Comparisons (==, !=, <, <=, >, >=)
+		{"eq true", "5 5 ==", []any{uint64(1)}, ""},
+		{"eq false", "5 6 ==", []any{uint64(0)}, ""},
+		{"eq int uint", "-1 1 ==", []any{uint64(0)}, ""},
+		{"eq int uint same", "5 i32 5 u8 ==", []any{uint64(1)}, ""},
+		{"eq float int precision", "0x20000000000000 f64 0x20000000000001 ==", []any{uint64(0)}, ""},
+		{"ne true", "5 6 !=", []any{uint64(1)}, ""},
+		{"ne false", "5 5 !=", []any{uint64(0)}, ""},
+		{"lt uints", "3 5 <", []any{uint64(1)}, ""},
+		{"lt int vs uint", "-1 1 <", []any{uint64(1)}, ""},
+		{"lt u64max", "u64max 1 - u64max <", []any{uint64(1)}, ""},
+		{"lt i64min i64max", "i64min i64max <", []any{uint64(1)}, ""},
+		{"le equal", "5 5 <=", []any{uint64(1)}, ""},
+		{"le false", "6 5 <=", []any{uint64(0)}, ""},
+		{"gt true", "5 3 >", []any{uint64(1)}, ""},
+		{"ge equal", "5 5 >=", []any{uint64(1)}, ""},
+		{"nan eq", "0.0 0.0 / dup ==", []any{uint64(0)}, ""},
+		{"nan ne", "0.0 0.0 / dup !=", []any{uint64(1)}, ""},
+		{"nan lt", "0.0 0.0 / 1 <", []any{uint64(0)}, ""},
+		{"nan le", "0.0 0.0 / 1 <=", []any{uint64(0)}, ""},
+		{"nan gt", "0.0 0.0 / 1 >", []any{uint64(0)}, ""},
+		{"nan ge", "0.0 0.0 / 1 >=", []any{uint64(0)}, ""},
+
 		// Conditional execution (@=, @!, @<, @>)
 		{"execute eq true", "0 { 42 } @=", []any{uint64(42)}, ""},
 		{"execute eq false", "1 { 42 } @=", []any{}, ""},
@@ -354,8 +377,8 @@ func TestTokenize(t *testing.T) {
 		},
 		{
 			name:           "all operators",
-			script:         "<< >> ** * / - + ^ | & ~ !",
-			expectedTokens: []any{OpShl, OpShr, OpExp, OpMul, OpDiv, OpSub, OpAdd, OpXor, OpOr, OpAnd, OpNot, OpNeg},
+			script:         "<< >> ** * / - + ^ | & ~ ! == != < <= > >=",
+			expectedTokens: []any{OpShl, OpShr, OpExp, OpMul, OpDiv, OpSub, OpAdd, OpXor, OpOr, OpAnd, OpNot, OpNeg, OpEq, OpNe, OpLt, OpLe, OpGt, OpGe},
 		},
 		{
 			name:           "conditional execute operators",

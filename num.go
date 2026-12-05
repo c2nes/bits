@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"math"
+	"math/big"
 )
 
 type Num struct {
@@ -432,3 +433,95 @@ func (n Num) OpUlp() Num {
 		return Num{uint8(1), n.typed}.WithBits(n.Bits())
 	}
 }
+
+func cmpIntUint(i int64, u uint64) int {
+	if i < 0 {
+		return -1
+	}
+	ui := uint64(i)
+	if ui < u {
+		return -1
+	}
+	if ui > u {
+		return 1
+	}
+	return 0
+}
+
+func cmpFloatInt(f float64, m Num) (int, bool) {
+	if math.IsNaN(f) {
+		return 0, false
+	}
+	if math.IsInf(f, 1) {
+		return 1, true
+	}
+	if math.IsInf(f, -1) {
+		return -1, true
+	}
+	bf := new(big.Float).SetFloat64(f)
+	bi := new(big.Float).SetPrec(64)
+	if m.CanInt() {
+		bi.SetInt64(m.Int())
+	} else {
+		bi.SetUint64(m.Uint())
+	}
+	return bf.Cmp(bi), true
+}
+
+func cmpNum(n, m Num) (int, bool) {
+	switch {
+	case n.CanFloat() && m.CanFloat():
+		x, y := n.Float(), m.Float()
+		if math.IsNaN(x) || math.IsNaN(y) {
+			return 0, false
+		}
+		if x < y {
+			return -1, true
+		}
+		if x > y {
+			return 1, true
+		}
+		return 0, true
+	case n.CanFloat():
+		return cmpFloatInt(n.Float(), m)
+	case m.CanFloat():
+		c, ok := cmpFloatInt(m.Float(), n)
+		return -c, ok
+	case n.CanInt() && m.CanInt():
+		x, y := n.Int(), m.Int()
+		if x < y {
+			return -1, true
+		}
+		if x > y {
+			return 1, true
+		}
+		return 0, true
+	case n.CanUint() && m.CanUint():
+		x, y := n.Uint(), m.Uint()
+		if x < y {
+			return -1, true
+		}
+		if x > y {
+			return 1, true
+		}
+		return 0, true
+	case n.CanInt():
+		return cmpIntUint(n.Int(), m.Uint()), true
+	default:
+		return -cmpIntUint(m.Int(), n.Uint()), true
+	}
+}
+
+func boolNum(b bool) Num {
+	if b {
+		return Num{uint64(1), false}
+	}
+	return Num{uint64(0), false}
+}
+
+func (n Num) OpEq(m Num) Num { c, ok := cmpNum(n, m); return boolNum(ok && c == 0) }
+func (n Num) OpNe(m Num) Num { c, ok := cmpNum(n, m); return boolNum(!ok || c != 0) }
+func (n Num) OpLt(m Num) Num { c, ok := cmpNum(n, m); return boolNum(ok && c < 0) }
+func (n Num) OpLe(m Num) Num { c, ok := cmpNum(n, m); return boolNum(ok && c <= 0) }
+func (n Num) OpGt(m Num) Num { c, ok := cmpNum(n, m); return boolNum(ok && c > 0) }
+func (n Num) OpGe(m Num) Num { c, ok := cmpNum(n, m); return boolNum(ok && c >= 0) }

@@ -33,6 +33,12 @@ type Op int
 const (
 	OpShl Op = iota
 	OpShr
+	OpEq
+	OpNe
+	OpLt
+	OpLe
+	OpGt
+	OpGe
 	OpExp
 	OpMul
 	OpDiv
@@ -85,6 +91,12 @@ var tokenMap = []struct {
 	// come before "*").
 	{"<<", OpShl},
 	{">>", OpShr},
+	{"<=", OpLe},
+	{"<", OpLt},
+	{">=", OpGe},
+	{">", OpGt},
+	{"==", OpEq},
+	{"!=", OpNe},
 	{"**", OpExp},
 	{"*", OpMul},
 	{"/", OpDiv},
@@ -634,6 +646,30 @@ func run(stack *Stack, globals map[string]any, input func() (string, error)) (sk
 					x := stack.PopNum()
 					y := stack.PopNum()
 					stack.Push(y.OpShr(x))
+				case OpEq:
+					x := stack.PopNum()
+					y := stack.PopNum()
+					stack.Push(y.OpEq(x))
+				case OpNe:
+					x := stack.PopNum()
+					y := stack.PopNum()
+					stack.Push(y.OpNe(x))
+				case OpLt:
+					x := stack.PopNum()
+					y := stack.PopNum()
+					stack.Push(y.OpLt(x))
+				case OpLe:
+					x := stack.PopNum()
+					y := stack.PopNum()
+					stack.Push(y.OpLe(x))
+				case OpGt:
+					x := stack.PopNum()
+					y := stack.PopNum()
+					stack.Push(y.OpGt(x))
+				case OpGe:
+					x := stack.PopNum()
+					y := stack.PopNum()
+					stack.Push(y.OpGe(x))
 				case OpNeg:
 					x := stack.PopNum()
 					stack.Push(x.OpNeg())
