@@ -264,3 +264,38 @@ func (s Num) String() string {
 		"sigfigs", fmt.Sprintf("%d (bin), %d (dec)", binSigFigs(mag), decSigFigs(mag)),
 	)
 }
+
+func (b BitString) Bin() string {
+	if b.len == 0 {
+		return "b:"
+	}
+	s := b.bits.Text(2)
+	if len(s) < b.len {
+		s = strings.Repeat("0", b.len-len(s)) + s
+	}
+	return "b:" + s
+}
+
+func (b BitString) Short() string {
+	return fmt.Sprintf("%s (bitstr[%d])", b.Bin(), b.len)
+}
+
+func (b BitString) String() string {
+	kvs := []string{
+		"type", fmt.Sprintf("bitstr[%d]", b.len),
+		"bin", b.Bin(),
+	}
+	if b.len > 0 && b.len%4 == 0 {
+		hexStr := b.bits.Text(16)
+		hexDigits := b.len / 4
+		if len(hexStr) < hexDigits {
+			hexStr = strings.Repeat("0", hexDigits-len(hexStr)) + hexStr
+		}
+		kvs = append(kvs, "hex", "x:"+hexStr)
+	}
+	kvs = append(kvs, "popcnt", strconv.Itoa(b.PopCount()))
+	if b.len > 0 && b.len <= 64 {
+		kvs = append(kvs, "uint", strconv.FormatUint(b.bits.Uint64(), 10))
+	}
+	return formatTable(kvs...)
+}

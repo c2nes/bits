@@ -3,6 +3,7 @@ package main
 import (
 	"bufio"
 	_ "embed"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -17,6 +18,9 @@ import (
 	"golang.org/x/term"
 )
 
+var reHexBitStr = regexp.MustCompile(`(?i)^x:[0-9a-f_]*`)
+var reBinBitStr = regexp.MustCompile(`(?i)^b:[01_]*`)
+var reDecBitStr = regexp.MustCompile(`(?i)^d:[0-9_]*`)
 var reDecNumber = regexp.MustCompile(`(?i)^[+-]?(\d+(\.\d*)?|\.\d+?)(e[+-]?\d+)?`)
 var reHexNumber = regexp.MustCompile(`(?i)^[+-]?0x[0-9a-f]+(\.[0-9a-f]*)?(p[+-]?\d+)?`)
 var reBinNumber = regexp.MustCompile(`(?i)^[+-]?0b[01]+(\.[01]*)?(p[+-]?\d+)?`)
@@ -24,6 +28,9 @@ var reComment = regexp.MustCompile(`^(#|//)[^\n]*`)
 
 var reDeclVar = regexp.MustCompile(`^:=\w+`)
 var reSetVar = regexp.MustCompile(`^=\w+`)
+var reSliceHigh = regexp.MustCompile(`^::\d+`)
+var reSliceRange = regexp.MustCompile(`^:\d+:\d+`)
+var reSliceLen = regexp.MustCompile(`^:\d+`)
 var reUseVar = regexp.MustCompile(`^\$(\w+|#)`)
 var reExecVar = regexp.MustCompile(`^@\w+`)
 
@@ -63,6 +70,14 @@ const (
 	OpF64
 	OpBits
 	OpFloatFromBits
+	OpBitStr
+	OpLen
+	OpConcat
+	OpSlice
+	OpSliceHigh
+	OpAt
+	OpZext
+	OpSext
 	OpSucc
 	OpPred
 	OpUlp
@@ -103,6 +118,7 @@ var tokenMap = []struct {
 	{"*", OpMul},
 	{"/", OpDiv},
 	{"-", OpSub},
+	{"++", OpConcat},
 	{"+", OpAdd},
 	{"^", OpXor},
 	{"|", OpOr},
@@ -145,6 +161,12 @@ var tokenMap = []struct {
 	{"bits", OpBits},
 	{"fbits", OpFloatFromBits},
 	{"floatfrombits", OpFloatFromBits},
+	{"bstr", OpBitStr},
+	{"::", OpBitStr},
+	{"slice", OpSlice},
+	{"at", OpAt},
+	{"zext", OpZext},
+	{"sext", OpSext},
 	{"succ", OpSucc},
 	{"after", OpSucc},
 	{"next", OpSucc},
@@ -166,6 +188,7 @@ var tokenMap = []struct {
 	{"d", OpDump},
 	{"list", OpList}, // Concisely print the entire stack
 	{"ls", OpList},
+	{"len", OpLen},
 	{"l", OpList},
 	{"{", OpStartBlock},
 	{"}", OpEndBlock},
@@ -190,7 +213,11 @@ func parseDec(s string) (any, error) {
 	if neg {
 		return strconv.ParseInt(s, 10, 64)
 	}
-	return strconv.ParseUint(s, 10, 64)
+	v, err := strconv.ParseUint(s, 10, 64)
+	if errors.Is(err, strconv.ErrRange) {
+		return parseBitString("d:"+strings.TrimPrefix(s, "+"), 10, 0)
+	}
+	return v, err
 }
 
 func parseHex(s string) (any, error) {
@@ -200,9 +227,12 @@ func parseHex(s string) (any, error) {
 	if !float {
 		if neg {
 			return strconv.ParseInt(s, 0, 64)
-		} else {
-			return strconv.ParseUint(s, 0, 64)
 		}
+		digits := strings.TrimPrefix(s, "+")[2:]
+		if len(digits) > 16 {
+			return parseBitString("x:"+digits, 16, 4)
+		}
+		return strconv.ParseUint(s, 0, 64)
 	}
 
 	idxWhole := 2
@@ -251,9 +281,12 @@ func parseBin(s string) (any, error) {
 	if !float {
 		if neg {
 			return strconv.ParseInt(s, 0, 64)
-		} else {
-			return strconv.ParseUint(s, 0, 64)
 		}
+		digits := strings.TrimPrefix(s, "+")[2:]
+		if len(digits) > 64 {
+			return parseBitString("b:"+digits, 2, 1)
+		}
+		return strconv.ParseUint(s, 0, 64)
 	}
 
 	idxWhole := 2
@@ -306,6 +339,21 @@ func popToken(script string) (any, string, error) {
 		return "", script[len(comment):], nil
 	}
 
+	if bs := reHexBitStr.FindString(script); bs != "" {
+		val, err := parseBitString(bs, 16, 4)
+		return val, script[len(bs):], err
+	}
+
+	if bs := reBinBitStr.FindString(script); bs != "" {
+		val, err := parseBitString(bs, 2, 1)
+		return val, script[len(bs):], err
+	}
+
+	if bs := reDecBitStr.FindString(script); bs != "" {
+		val, err := parseBitString(bs, 10, 0)
+		return val, script[len(bs):], err
+	}
+
 	num := reHexNumber.FindString(script)
 	if num != "" {
 		val, err := parseHex(num)
@@ -332,6 +380,35 @@ func popToken(script string) (any, string, error) {
 	setVar := reSetVar.FindString(script)
 	if setVar != "" {
 		return OpSetVar(setVar[1:]), script[len(setVar):], nil
+	}
+
+	if s := reSliceHigh.FindString(script); s != "" {
+		length, err := strconv.ParseUint(s[2:], 10, 64)
+		if err != nil {
+			return nil, "", err
+		}
+		return []any{length, OpSliceHigh}, script[len(s):], nil
+	}
+
+	if s := reSliceRange.FindString(script); s != "" {
+		parts := strings.Split(s[1:], ":")
+		hi, err := strconv.ParseUint(parts[0], 10, 64)
+		if err != nil {
+			return nil, "", err
+		}
+		length, err := strconv.ParseUint(parts[1], 10, 64)
+		if err != nil {
+			return nil, "", err
+		}
+		return []any{hi, length, OpSlice}, script[len(s):], nil
+	}
+
+	if s := reSliceLen.FindString(script); s != "" {
+		length, err := strconv.ParseUint(s[1:], 10, 64)
+		if err != nil {
+			return nil, "", err
+		}
+		return []any{length, OpZext}, script[len(s):], nil
 	}
 
 	useVar := reUseVar.FindString(script)
@@ -407,6 +484,22 @@ func (s *Stack) PopNum() Num {
 	return s.Pop().(Num)
 }
 
+func (s *Stack) PopBitStr() BitString {
+	_ = s.Top().(BitString)
+	return s.Pop().(BitString)
+}
+
+func (s *Stack) PopAsBitStr(op string) BitString {
+	switch x := s.Pop().(type) {
+	case BitString:
+		return x
+	case Num:
+		return x.OpBitStr()
+	default:
+		panic(fmt.Sprintf("unsupported operand for %s: %T", op, x))
+	}
+}
+
 func (s *Stack) PopBlock() *Block {
 	_ = s.Top().(*Block)
 	return s.Pop().(*Block)
@@ -428,15 +521,22 @@ func (s *Stack) Top() any {
 	return s.s[s.Len()-1]
 }
 
+func formatShort(v any) string {
+	switch x := v.(type) {
+	case Num:
+		return fmt.Sprintf("%v (%T)", x.val, x.val)
+	case BitString:
+		return x.Short()
+	default:
+		return fmt.Sprintf("%v (%T)", x, x)
+	}
+}
+
 func (s *Stack) Print() string {
 	if s.Empty() {
 		return "(empty)"
 	}
-	top := s.Top()
-	if v, ok := top.(Num); ok {
-		top = v.val
-	}
-	return fmt.Sprintf("%v (%T)", top, top)
+	return formatShort(s.Top())
 }
 
 func (s *Stack) maxIndexWidth() int {
@@ -454,10 +554,7 @@ func (s *Stack) List() string {
 	var out []string
 	w := s.maxIndexWidth()
 	for i, n := range s.s {
-		if num, ok := n.(Num); ok {
-			n = num.val
-		}
-		out = append(out, fmt.Sprintf("%*d: %v (%T)", w, s.Len()-i-1, n, n))
+		out = append(out, fmt.Sprintf("%*d: %s", w, s.Len()-i-1, formatShort(n)))
 	}
 	return strings.Join(out, "\n")
 }
@@ -580,6 +677,30 @@ func (s *CallStack) GetVar(name string) any {
 	panic(fmt.Sprintf("no such var: %q", name))
 }
 
+func popAndDispatchBitwise(stack *Stack, numFn func(Num, Num) Num, bsFn func(BitString, BitString) BitString) {
+	x := stack.Pop()
+	y := stack.Pop()
+	switch yv := y.(type) {
+	case Num:
+		stack.Push(numFn(yv, x.(Num)))
+	case BitString:
+		stack.Push(bsFn(yv, x.(BitString)))
+	default:
+		panic(fmt.Sprintf("unsupported operand: %T", y))
+	}
+}
+
+func popAndConvert(stack *Stack, numFn func(Num) Num, bsFn func(BitString) Num) {
+	switch x := stack.Pop().(type) {
+	case Num:
+		stack.Push(numFn(x))
+	case BitString:
+		stack.Push(bsFn(x))
+	default:
+		panic(fmt.Sprintf("unsupported operand: %T", x))
+	}
+}
+
 func run(stack *Stack, globals map[string]any, input func() (string, error)) (skipOutput bool, err error) {
 	defer func() {
 		if r := recover(); r != nil {
@@ -651,7 +772,7 @@ func run(stack *Stack, globals map[string]any, input func() (string, error)) (sk
 			}
 
 			switch v := tok.(type) {
-			case Num:
+			case Num, BitString:
 				stack.Push(v)
 			case *Block:
 				stack.Push(&Block{
@@ -683,21 +804,47 @@ func run(stack *Stack, globals map[string]any, input func() (string, error)) (sk
 					y := stack.PopNum()
 					stack.Push(y.OpExp(x))
 				case OpShl:
-					x := stack.PopNum()
-					y := stack.PopNum()
-					stack.Push(y.OpShl(x))
+					shift := stack.PopNum()
+					switch y := stack.Pop().(type) {
+					case Num:
+						stack.Push(y.OpShl(shift))
+					case BitString:
+						stack.Push(y.OpShl(shift))
+					default:
+						panic(fmt.Sprintf("unsupported operand for <<: %T", y))
+					}
 				case OpShr:
-					x := stack.PopNum()
-					y := stack.PopNum()
-					stack.Push(y.OpShr(x))
+					shift := stack.PopNum()
+					switch y := stack.Pop().(type) {
+					case Num:
+						stack.Push(y.OpShr(shift))
+					case BitString:
+						stack.Push(y.OpShr(shift))
+					default:
+						panic(fmt.Sprintf("unsupported operand for >>: %T", y))
+					}
 				case OpEq:
-					x := stack.PopNum()
-					y := stack.PopNum()
-					stack.Push(y.OpEq(x))
+					x := stack.Pop()
+					y := stack.Pop()
+					switch yv := y.(type) {
+					case Num:
+						stack.Push(yv.OpEq(x.(Num)))
+					case BitString:
+						stack.Push(boolNum(yv.Equals(x.(BitString))))
+					default:
+						panic(fmt.Sprintf("unsupported operand for ==: %T", y))
+					}
 				case OpNe:
-					x := stack.PopNum()
-					y := stack.PopNum()
-					stack.Push(y.OpNe(x))
+					x := stack.Pop()
+					y := stack.Pop()
+					switch yv := y.(type) {
+					case Num:
+						stack.Push(yv.OpNe(x.(Num)))
+					case BitString:
+						stack.Push(boolNum(!yv.Equals(x.(BitString))))
+					default:
+						panic(fmt.Sprintf("unsupported operand for !=: %T", y))
+					}
 				case OpLt:
 					x := stack.PopNum()
 					y := stack.PopNum()
@@ -719,48 +866,82 @@ func run(stack *Stack, globals map[string]any, input func() (string, error)) (sk
 					stack.Push(x.OpNeg())
 				// Bitwise operations
 				case OpXor:
-					x := stack.PopNum()
-					y := stack.PopNum()
-					stack.Push(y.OpXor(x))
+					popAndDispatchBitwise(stack, Num.OpXor, BitString.OpXor)
 				case OpAnd:
-					x := stack.PopNum()
-					y := stack.PopNum()
-					stack.Push(y.OpAnd(x))
+					popAndDispatchBitwise(stack, Num.OpAnd, BitString.OpAnd)
 				case OpOr:
-					x := stack.PopNum()
-					y := stack.PopNum()
-					stack.Push(y.OpOr(x))
+					popAndDispatchBitwise(stack, Num.OpOr, BitString.OpOr)
 				case OpNot:
-					x := stack.PopNum()
-					stack.Push(x.OpNot())
+					switch x := stack.Pop().(type) {
+					case Num:
+						stack.Push(x.OpNot())
+					case BitString:
+						stack.Push(x.OpNot())
+					default:
+						panic(fmt.Sprintf("unsupported operand for ~: %T", x))
+					}
 				// Conversions
 				case OpI8:
-					stack.Push(stack.PopNum().OpI8())
+					popAndConvert(stack, Num.OpI8, BitString.OpI8)
 				case OpI16:
-					stack.Push(stack.PopNum().OpI16())
+					popAndConvert(stack, Num.OpI16, BitString.OpI16)
 				case OpI32:
-					stack.Push(stack.PopNum().OpI32())
+					popAndConvert(stack, Num.OpI32, BitString.OpI32)
 				case OpI64:
-					stack.Push(stack.PopNum().OpI64())
+					popAndConvert(stack, Num.OpI64, BitString.OpI64)
 				case OpU8:
-					stack.Push(stack.PopNum().OpU8())
+					popAndConvert(stack, Num.OpU8, BitString.OpU8)
 				case OpU16:
-					stack.Push(stack.PopNum().OpU16())
+					popAndConvert(stack, Num.OpU16, BitString.OpU16)
 				case OpU32:
-					stack.Push(stack.PopNum().OpU32())
+					popAndConvert(stack, Num.OpU32, BitString.OpU32)
 				case OpU64:
-					stack.Push(stack.PopNum().OpU64())
+					popAndConvert(stack, Num.OpU64, BitString.OpU64)
 				case OpF32:
 					stack.Push(stack.PopNum().OpF32())
 				case OpF64:
 					stack.Push(stack.PopNum().OpF64())
-				// Float to/from bits
+				// Float & bitstring operations
 				case OpBits:
-					x := stack.PopNum()
-					stack.Push(x.OpBits())
+					switch x := stack.Pop().(type) {
+					case Num:
+						stack.Push(x.OpBits())
+					case BitString:
+						stack.Push(x)
+					default:
+						panic(fmt.Sprintf("unsupported operand for bits: %T", x))
+					}
 				case OpFloatFromBits:
-					x := stack.PopNum()
-					stack.Push(x.OpFloatFromBits())
+					popAndConvert(stack, Num.OpFloatFromBits, BitString.OpFloatFromBits)
+				case OpBitStr:
+					stack.Push(stack.PopAsBitStr("bstr"))
+				case OpLen:
+					stack.Push(Num{uint64(stack.PopBitStr().Len()), false})
+				case OpConcat:
+					x := stack.PopBitStr()
+					y := stack.PopBitStr()
+					stack.Push(y.OpConcat(x))
+				case OpSlice:
+					n := stack.PopNum()
+					hi := stack.PopNum()
+					bs := stack.PopAsBitStr("slice")
+					stack.Push(bs.OpSlice(int(hi.AsInt()), int(n.AsInt())))
+				case OpSliceHigh:
+					n := stack.PopNum()
+					bs := stack.PopAsBitStr("::")
+					stack.Push(bs.OpSlice(bs.Len(), int(n.AsInt())))
+				case OpAt:
+					i := stack.PopNum()
+					bs := stack.PopAsBitStr("at")
+					stack.Push(bs.OpAt(int(i.AsInt())))
+				case OpZext:
+					w := stack.PopNum()
+					bs := stack.PopAsBitStr("zext")
+					stack.Push(bs.OpZext(int(w.AsInt())))
+				case OpSext:
+					w := stack.PopNum()
+					bs := stack.PopBitStr()
+					stack.Push(bs.OpSext(int(w.AsInt())))
 				case OpSucc:
 					x := stack.PopNum()
 					stack.Push(x.OpSucc())

@@ -129,6 +129,31 @@ Numbers may be input in decimal, hexadecimal, or binary. Examples,
 0b10.01p-5
 ```
 
+## Bit strings
+
+Arbitrary-width bit sequences (`bitstr[N]`, displayed MSB-to-LSB left-to-right, 1-based LSB indexing) preserve exact widths and leading zeros:
+
+```
+b:0010_1          // 5-bit bit string (leading zeros preserved)
+b:101:5           // 5-bit bit string zero-padded via :5 (same as b:101 :5)
+b:                // 0-bit empty bit string
+b::5              // 5 zero bits (b:00000; b: followed by :5)
+x:0f              // 8-bit bit string (4 bits per hex digit)
+x:1f:5            // low 5 bits (b:11111)
+d:42              // minimal-width unsigned bit string (b:101010)
+d:42:8            // 8-bit decimal bit string (b:00101010)
+0xdeadbeef:16     // low 16 bits as bitstr[16] (x:beef)
+0xdeadbeef u32 ::16 // high 16 bits as bitstr[16] (x:dead)
+0xdeadbeef:16:8   // 8 bits from 1-based bit 16 down through 9 (x:be)
+1.5 f32 ::        // convert float32 to bitstr[32] (:: N without space is ::N)
+```
+
+- Bitwise `&`, `|`, `^` and slicing (`:N`, `:hi:len` / `slice`) implicitly zero-pad above the MSB when widening (`:hi:len` requires `len <= hi`, while `::N` requires `N <= len(x)`).
+- Non-negative binary (`0b...`), hex (`0x...`), and decimal integer literals overflowing 64 bits automatically become `bitstr[N]` values instead of failing or truncating.
+- `==`, `!=` require both matching width and bits.
+- `~`, `<<`, `>>` preserve the bit string's width.
+- `i8`–`i64` sign-extend (or truncate), `u8`–`u64` zero-extend/truncate, and `fbits` reinterprets 32- or 64-bit bit strings as floats.
+
 ## Variables and blocks
 
 - `:=name` pops the top of the stack and declares (or redeclares) `name` in the current lexical scope (`name` matches `[0-9A-Za-z_]+`).
@@ -191,6 +216,7 @@ Numbers may be input in decimal, hexadecimal, or binary. Examples,
 | `/`     |                 | Division.                                                             |
 | `-`     |                 | Subtraction.                                                          |
 | `+`     |                 | Addition.                                                             |
+| `++`    |                 | Concatenate two bit strings.                                          |
 | `!`     | `neg`           | Negation.                                                             |
 | `^`     |                 | Bitwise xor.                                                          |
 | `\|`    |                 | Bitwise or.                                                           |
@@ -206,8 +232,14 @@ Numbers may be input in decimal, hexadecimal, or binary. Examples,
 | `u64`   |                 | Convert to unsigned 64 bit integer.                                   |
 | `f32`   |                 | Convert to 32 bit float.                                              |
 | `f64`   |                 | Convert to 64 bit float.                                              |
-| `bits`  |                 | Convert input to bits.                                                |
-| `fbits` | `floatfrombits` | Convert bit input to a float.                                         |
+| `bits`  |                 | Convert input to bits (`Num` stays unsigned `Num`).                   |
+| `fbits` | `floatfrombits` | Convert bit input (`Num` or 32/64-bit `bitstr`) to a float.           |
+| `bstr`  | `::`             | Convert a `Num` to a `bitstr` of its bit width (`:: N` is `bstr` then `N`). |
+| `len`   |                  | Bit width of a `bitstr` as `uint64`.                                        |
+| `slice` | `::N`, `:hi:len` | `x hi n slice`: extract `n` bits from 1-based LSB index `hi` down (`::N` = high `N`). |
+| `at`    |                  | `x i at`: get bit at 1-based LSB index `i` (`0` or `1`).                    |
+| `zext`  | `:N`             | `bs w zext`: zero-extend or truncate `bs` (low `w` bits) to `w` bits.       |
+| `sext`  |                 | `bs w sext`: sign-extend or truncate `bs` to `w` bits.                |
 | `succ`  | `after`, `next` | Next representable value toward +inf.                                 |
 | `pred`  | `before`, `prev`| Previous representable value toward -inf.                             |
 | `ulp`   |                 | Unit in the last place (`1` for integers).                            |
@@ -263,3 +295,17 @@ Numbers may be input in decimal, hexadecimal, or binary. Examples,
 | `@bswap32`  | `x @bswap32`            | Swap byte order of low 32 bits as `uint32`.                         |
 | `@bswap64`  | `x @bswap64`            | Swap byte order of 64 bits as `uint64` (alias: `@bswap`).           |
 | `@bitrev`   | `x @bitrev`             | Reverse all 64 bits.                                                |
+| `@hi`       | `x n @hi`               | Top (most significant) `n` bits of `x`.                             |
+| `@lo`       | `x n @lo`               | Bottom (least significant) `n` bits of `x`.                         |
+| `@split`    | `bs k @split`           | Split `bitstr` into upper bits and low `k` bits.                    |
+| `@repeat`   | `bs n @repeat`          | Concatenate `n` copies of `bitstr` `bs`.                            |
+| `@bpopcount`| `bs @bpopcount`         | Count set bits in `bitstr` `bs`.                                    |
+| `@bclz`     | `bs @bclz`              | Count leading zero bits in `bitstr` `bs`.                           |
+| `@bctz`     | `bs @bctz`              | Count trailing zero bits in `bitstr` `bs`.                          |
+| `@brotl`    | `bs k @brotl`           | Rotate `bitstr` `bs` left by `k` bits.                              |
+| `@brotr`    | `bs k @brotr`           | Rotate `bitstr` `bs` right by `k` bits.                             |
+| `@bbitrev`  | `bs @bbitrev`           | Reverse all bits in `bitstr` `bs`.                                  |
+| `@f32parts` | `x @f32parts`           | Split `float32` into `(sign[1], exp[8], man[23])` bit strings.      |
+| `@f32join`  | `s e m @f32join`        | Assemble `(sign, exp, man)` bit strings into a `float32`.           |
+| `@f64parts` | `x @f64parts`           | Split `float64` into `(sign[1], exp[11], man[52])` bit strings.     |
+| `@f64join`  | `s e m @f64join`        | Assemble `(sign, exp, man)` bit strings into a `float64`.           |

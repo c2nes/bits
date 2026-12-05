@@ -219,3 +219,126 @@ $bswap64 :=bswap
   $x 0xf0f0f0f0f0f0f0f0 & 4 >> | =x
   @bswap64($x)
 }:=bitrev
+
+// --- Bitstrings ---
+
+// hi($x, $n): extract the top (most significant) n bits of x
+{
+  :=n bstr :=bs
+  $bs $bs len $n slice
+}:=hi
+
+// lo($x, $n): extract the bottom (least significant) n bits of x
+{
+  :=n bstr :=bs
+  $bs $n $n slice
+}:=lo
+
+// split($bs, $k): split bitstring into upper bits and low k bits
+{
+  :=k bstr :=bs
+  @hi($bs $bs len $k -)
+  @lo($bs $k)
+}:=split
+
+// repeat($bs, $n): concatenate n copies of bitstring bs
+{
+  :=n :=bs
+  b:
+  @do_n($n { $bs ++ })
+}:=repeat
+
+// bpopcount($bs): count the number of set bits in bitstring bs
+{
+  :=bs
+  0 :=c
+  1 :=i
+  @do_n($bs len {
+    $c $bs $i at + =c
+    $i 1 + =i
+  })
+  $c
+}:=bpopcount
+
+// bclz($bs): count leading zero bits in bitstring bs
+{
+  :=bs
+  $bs len :=w
+  0 :=i
+  @while({ @ifelse($i $w < { $bs $w $i - at 0 == } { 0 }) } { $i 1 + =i })
+  $i
+}:=bclz
+
+// bctz($bs): count trailing zero bits in bitstring bs
+{
+  :=bs
+  $bs len :=w
+  0 :=i
+  @while({ @ifelse($i $w < { $bs $i 1 + at 0 == } { 0 }) } { $i 1 + =i })
+  $i
+}:=bctz
+
+// brotl($bs, $k): rotate bitstring bs left by k bits
+{
+  :=k :=bs
+  $bs len :=w
+  @ifelse($w {
+    @mod($k $w) =k
+    $k { $k $w + =k } @<
+    @lo($bs $w $k -) @hi($bs $k) ++
+  } {
+    $bs
+  })
+}:=brotl
+
+// brotr($bs, $k): rotate bitstring bs right by k bits
+{
+  :=k :=bs
+  $bs len :=w
+  @ifelse($w {
+    @mod($k $w) =k
+    $k { $k $w + =k } @<
+    @brotl($bs $w $k -)
+  } {
+    $bs
+  })
+}:=brotr
+
+// bbitrev($bs): reverse all bits in bitstring bs
+{
+  :=bs
+  b:
+  1 :=i
+  @do_n($bs len {
+    $bs $i 1 slice ++
+    $i 1 + =i
+  })
+}:=bbitrev
+
+// f32parts($x): split 32-bit float into sign, exponent, and mantissa bitstrings
+{
+  f32 :=x
+  $x:32:1
+  $x:31:8
+  $x:23
+}:=f32parts
+
+// f32join($sign, $exp, $man): assemble sign, exponent, and mantissa bitstrings into float32
+{
+  :=man :=exp :=sign
+  $sign 1 zext $exp 8 zext ++ $man 23 zext ++ fbits
+}:=f32join
+
+// f64parts($x): split 64-bit float into sign, exponent, and mantissa bitstrings
+{
+  f64 :=x
+  $x:64:1
+  $x:63:11
+  $x:52
+}:=f64parts
+
+// f64join($sign, $exp, $man): assemble sign, exponent, and mantissa bitstrings into float64
+{
+  :=man :=exp :=sign
+  $sign 1 zext $exp 11 zext ++ $man 52 zext ++ fbits
+}:=f64join
