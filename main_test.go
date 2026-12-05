@@ -4,6 +4,7 @@ import (
 	"io"
 	"math"
 	"os"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
@@ -717,4 +718,34 @@ func TestIntStringSigFigs(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestLoadRcFile(t *testing.T) {
+	dir := t.TempDir()
+
+	t.Run("missing rc file is ignored", func(t *testing.T) {
+		var stack Stack
+		vars := make(map[string]any)
+		if err := loadRcFile(&stack, vars, filepath.Join(dir, "missing.bits")); err != nil {
+			t.Fatalf("unexpected error for missing rc file: %v", err)
+		}
+		if !stack.Empty() {
+			t.Fatalf("expected empty stack, got %v", stack)
+		}
+	})
+
+	t.Run("existing rc file executes", func(t *testing.T) {
+		rc := filepath.Join(dir, "rc.bits")
+		if err := os.WriteFile(rc, []byte("42 :=answer"), 0644); err != nil {
+			t.Fatal(err)
+		}
+		var stack Stack
+		vars := make(map[string]any)
+		if err := loadRcFile(&stack, vars, rc); err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if got, ok := vars["answer"].(Num); !ok || got.val != uint64(42) {
+			t.Fatalf("expected $answer = 42, got %#v", vars["answer"])
+		}
+	})
 }

@@ -1096,6 +1096,21 @@ func fileExists(fn string) bool {
 	return err == nil
 }
 
+func loadRcFile(stack *Stack, vars map[string]any, rc string) error {
+	if _, err := os.Stat(rc); err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return nil
+		}
+		return err
+	}
+	input, cleanup := fileInput(rc)
+	defer cleanup()
+	if _, err := run(stack, vars, input); err != nil {
+		return fmt.Errorf("while loading rc: %w", err)
+	}
+	return nil
+}
+
 //go:embed stdlib.bits
 var stdlibScript string
 
@@ -1161,16 +1176,8 @@ func main() {
 		if err != nil {
 			log.Fatalf("error: %v\n", err)
 		}
-		if _, err := os.Stat(rc); err == nil {
-			func() {
-				input, cleanup := fileInput(rc)
-				defer cleanup()
-				if _, err := run(&stack, vars, input); err != nil {
-					log.Fatalf("error: while loading rc: %v\n", err)
-				}
-			}()
-		} else {
-			log.Fatal(err)
+		if err := loadRcFile(&stack, vars, rc); err != nil {
+			log.Fatalf("error: %v\n", err)
 		}
 	}
 
