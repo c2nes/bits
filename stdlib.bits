@@ -3,62 +3,62 @@
 
 // do_n($n, $block): execute `block` `n` times
 {
-  =block =n
+  :=block :=n
 
   {
-    =i
+    :=i
     $n $i -
     {
       @block
       @loop($i 1 +)
     } @>
-  }=loop
+  }:=loop
 
   @loop(0)
-}=do_n
+}:=do_n
 
 // while($block): execute `block` repeatedly until the top of the stack is 0
 {
-  =block
+  :=block
   . { @block . $_ @! } @!
   drop
-}=while
+}:=while
 
 // ifelse($cond, $then, $else): execute `then` if `cond` != 0, otherwise `else`
 {
-  =else =then =cond
+  :=else :=then :=cond
   $cond { @then } @!
   $cond { @else } @=
-}=ifelse
+}:=ifelse
 
 // --- Stack manipulation ---
 
 // over($a, $b): duplicate the second item on the stack onto the top
 {
-  =b =a
+  :=b :=a
   $a $b $a
-}=over
+}:=over
 
 // rot($a, $b, $c): rotate the top three stack items left (a b c -> b c a)
 {
-  =c =b =a
+  :=c :=b :=a
   $b $c $a
-}=rot
+}:=rot
 
 // nip($a, $b): drop the second item on the stack
 {
   swap drop
-}=nip
+}:=nip
 
 // tuck($a, $b): copy the top item below the second item (a b -> b a b)
 {
   swap @over
-}=tuck
+}:=tuck
 
 // clear(): drop all values from the stack
 {
   @do_n($# { drop })
-}=clear
+}:=clear
 
 // --- Stack aggregates ---
 
@@ -66,73 +66,73 @@
 {
   $# { 0 } @=
   @do_n($# 1 - { + })
-}=sum
+}:=sum
 
 // prod(): multiply all values in the stack (1 if empty)
 {
   $# { 1 } @=
   @do_n($# 1 - { * })
-}=prod
+}:=prod
 
 // avg(): arithmetic mean of all values in the stack (0 if empty)
 {
-  $# =n
+  $# :=n
   @sum
   $n { f64 $n / } @!
-}=avg
+}:=avg
 
 // --- Arithmetic & math ---
 
 // abs($x): absolute value of the top item on the stack
 {
   . { ! } @<
-}=abs
+}:=abs
 
 // min($a, $b): smaller of the top two values on the stack
 {
-  =b =a
+  :=b :=a
   $a f64 $b f64 -
   . { drop $a $b - i64 } @=
-  =d
+  :=d
   $b
   $d { drop $a } @<
-}=min
+}:=min
 
 // max($a, $b): larger of the top two values on the stack
 {
-  =b =a
+  :=b :=a
   $a f64 $b f64 -
   . { drop $a $b - i64 } @=
-  =d
+  :=d
   $b
   $d { drop $a } @>
-}=max
+}:=max
 
 // mod($a, $b): remainder of integer division a / b
 {
-  =b =a
+  :=b :=a
   $a $a $b / $b * -
-}=mod
+}:=mod
 
 // gcd($a, $b): greatest common divisor of two integers
 {
   @abs swap @abs swap
   @while({
-    =b =a
+    :=b :=a
     $b
     @mod($a $b)
   })
-}=gcd
+}:=gcd
 
 // fact($n): factorial of n
 {
   1 swap
   @while({
-    =n
+    :=n
     $n *
     $n 1 -
   })
-}=fact
+}:=fact
 
 // --- Bit manipulation ---
 
@@ -140,21 +140,21 @@
 {
   bits 0 swap
   @while({
-    =n
+    :=n
     $n 1 & u64 +
     $n 1 >>
   })
-}=popcount
+}:=popcount
 
 // parity($x): 1 if popcount(x) is odd, 0 if even
 {
   @popcount 1 &
-}=parity
+}:=parity
 
 // mask($n): bitmask with the lowest n bits set
 {
   1 swap << 1 -
-}=mask
+}:=mask
 
 // bitlen($x): minimum number of bits required to represent unsigned x
 {
@@ -163,7 +163,7 @@
   @while({
     1 >> swap 1 + swap
   })
-}=bitlen
+}:=bitlen
 
 // clz($x): count leading zero bits in 64-bit representation
 {
@@ -172,61 +172,61 @@
   @while({
     1 >> swap 1 - swap
   })
-}=clz
+}:=clz
 
 // ctz($x): count trailing zero bits (64 for 0)
 {
-  bits u64 =x
+  bits u64 :=x
   @ifelse($x { $x $x ~ 1 + & @bitlen 1 - } { 64 })
-}=ctz
+}:=ctz
 
 // rotl($x, $k): rotate 64-bit x left by k bits
 {
-  63 & =k
-  bits u64 =x
+  63 & :=k
+  bits u64 :=x
   $x $k <<
   $x 64 $k - >>
   |
-}=rotl
+}:=rotl
 
 // rotr($x, $k): rotate 64-bit x right by k bits
 {
-  63 & =k
-  bits u64 =x
+  63 & :=k
+  bits u64 :=x
   $x $k >>
   $x 64 $k - <<
   |
-}=rotr
+}:=rotr
 
 // bswap16($x): swap byte order of low 16 bits
 {
-  u16 =x
+  u16 :=x
   $x 8 << $x 8 >> |
-}=bswap16
+}:=bswap16
 
 // bswap32($x): swap byte order of low 32 bits
 {
-  u32 =x
+  u32 :=x
   $x 0x00ff00ff u32 & 8 <<
   $x 0xff00ff00 u32 & 8 >> | =x
   $x 16 << $x 16 >> |
-}=bswap32
+}:=bswap32
 
 // bswap64($x): swap byte order of 64 bits
 {
-  u64 =x
+  u64 :=x
   $x 0x00ff00ff00ff00ff & 8 <<
   $x 0xff00ff00ff00ff00 & 8 >> | =x
   $x 0x0000ffff0000ffff & 16 <<
   $x 0xffff0000ffff0000 & 16 >> | =x
   $x 32 << $x 32 >> |
-}=bswap64
+}:=bswap64
 
-$bswap64 =bswap
+$bswap64 :=bswap
 
 // bitrev($x): reverse all 64 bits
 {
-  bits u64 =x
+  bits u64 :=x
   $x 0x5555555555555555 & 1 <<
   $x 0xaaaaaaaaaaaaaaaa & 1 >> | =x
   $x 0x3333333333333333 & 2 <<
@@ -234,4 +234,4 @@ $bswap64 =bswap
   $x 0x0f0f0f0f0f0f0f0f & 4 <<
   $x 0xf0f0f0f0f0f0f0f0 & 4 >> | =x
   @bswap64($x)
-}=bitrev
+}:=bitrev

@@ -121,14 +121,24 @@ func TestRun(t *testing.T) {
 		// Call syntax (@(...), @name(...))
 		{"anon call with args", "{ - } @(10 3)", []any{uint64(7)}, ""},
 		{"anon call zero args", "{ 42 } @()", []any{uint64(42)}, ""},
-		{"named call with args", "{ - } =sub @sub(10 3)", []any{uint64(7)}, ""},
-		{"named call zero args", "{ 42 } =f @f()", []any{uint64(42)}, ""},
-		{"partial call on stack", "{ - } =sub 10 @sub(3)", []any{uint64(7)}, ""},
-		{"nested calls", "{ - } =sub { + } =add @sub(@add(10 5) 3)", []any{uint64(12)}, ""},
-		{"args see existing f var", "99 =f { + } =add @add($f 1)", []any{uint64(100)}, ""},
-		{"nested call inside block", "{ - } =sub { @sub(10 3) } @", []any{uint64(7)}, ""},
+		{"named call with args", "{ - } :=sub @sub(10 3)", []any{uint64(7)}, ""},
+		{"named call zero args", "{ 42 } :=f @f()", []any{uint64(42)}, ""},
+		{"partial call on stack", "{ - } :=sub 10 @sub(3)", []any{uint64(7)}, ""},
+		{"nested calls", "{ - } :=sub { + } :=add @sub(@add(10 5) 3)", []any{uint64(12)}, ""},
+		{"args see existing f var", "99 :=f { + } :=add @add($f 1)", []any{uint64(100)}, ""},
+		{"nested call inside block", "{ - } :=sub { @sub(10 3) } @", []any{uint64(7)}, ""},
 		{"unexpected close paren", ")", nil, "unexpected )"},
 		{"unclosed call", "{ + } @(1 2", nil, "unclosed call"},
+
+		// Lexical scoping, declarations (:=), updates (=), & closures
+		{"lexical vs dynamic", "10 :=x { $x } :=f { 99 :=x @f } @", []any{uint64(10)}, ""},
+		{"closure factory", "{ :=x { $x + } } :=make_adder @make_adder(10) :=add10 @make_adder(20) :=add20 @add10(5) @add20(5)", []any{uint64(15), uint64(25)}, ""},
+		{"closure with $_ recursion", "{ :=step 0 3 { :=n $step + $n 1 - . $_ @> } @ drop } :=run_sum @run_sum(10)", []any{uint64(30)}, ""},
+		{"update outer var in block", "10 :=x { 20 =x } @ $x", []any{uint64(20)}, ""},
+		{"shadow outer var with :=", "10 :=x { 20 :=x $x } @ $x", []any{uint64(20), uint64(10)}, ""},
+		{"stateful counter closure", "{ 0 :=c { $c 1 + =c $c } } :=make_counter @make_counter :=c1 @make_counter :=c2 @c1 @c1 @c2 @c1", []any{uint64(1), uint64(2), uint64(1), uint64(3)}, ""},
+		{"redeclare in same scope", "10 :=x 20 :=x $x", []any{uint64(20)}, ""},
+		{"update undeclared var fails", "10 =missing", nil, `no such var: "missing"`},
 	}
 
 	for _, tc := range testCases {
@@ -355,6 +365,10 @@ func TestStdlibCallSyntax(t *testing.T) {
 		{"rotl chained", "0x8000000000000001 @rotl(1)", []any{uint64(3)}},
 		{"nested min max", "@min(10 @max(2 8))", []any{uint64(8)}},
 		{"gcd", "@gcd(48 18)", []any{uint64(6)}},
+		{"do_n lexical no shadow", "10 :=i 0 @do_n(3 { $i + })", []any{uint64(30)}},
+		{"while lexical no shadow", "42 :=block 0 3 { :=k $block + $k 1 - } @while", []any{uint64(126)}},
+		{"ifelse lexical no shadow", "77 :=then @ifelse(1 { $then } { 0 })", []any{uint64(77)}},
+		{"accumulate outer var in do_n", "0 :=total @do_n(5 { $total 10 + =total }) $total", []any{uint64(50)}},
 	})
 }
 
@@ -389,6 +403,11 @@ func TestTokenize(t *testing.T) {
 			name:           "call syntax",
 			script:         "@(1 2) @foo(3 4)",
 			expectedTokens: []any{OpStartCall, uint64(1), uint64(2), OpEndCall, OpUseVar("foo"), OpStartCall, uint64(3), uint64(4), OpEndCall},
+		},
+		{
+			name:           "variables",
+			script:         ":=x =x $x @x",
+			expectedTokens: []any{OpDeclVar("x"), OpSetVar("x"), OpUseVar("x"), OpUseVar("x"), OpExecute},
 		},
 		{
 			name:           "stack depth var with comment",

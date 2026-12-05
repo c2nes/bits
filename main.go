@@ -22,10 +22,12 @@ var reHexNumber = regexp.MustCompile(`(?i)^[+-]?0x[0-9a-f]+(\.[0-9a-f]*)?(p[+-]?
 var reBinNumber = regexp.MustCompile(`(?i)^[+-]?0b[01]+(\.[01]*)?(p[+-]?\d+)?`)
 var reComment = regexp.MustCompile(`^(#|//)[^\n]*`)
 
+var reDeclVar = regexp.MustCompile(`^:=\w+`)
 var reSetVar = regexp.MustCompile(`^=\w+`)
 var reUseVar = regexp.MustCompile(`^\$(\w+|#)`)
 var reExecVar = regexp.MustCompile(`^@\w+`)
 
+type OpDeclVar string
 type OpSetVar string
 type OpUseVar string
 type Op int
@@ -322,6 +324,11 @@ func popToken(script string) (any, string, error) {
 		return val, script[len(num):], err
 	}
 
+	declVar := reDeclVar.FindString(script)
+	if declVar != "" {
+		return OpDeclVar(declVar[2:]), script[len(declVar):], nil
+	}
+
 	setVar := reSetVar.FindString(script)
 	if setVar != "" {
 		return OpSetVar(setVar[1:]), script[len(setVar):], nil
@@ -378,6 +385,7 @@ func tokenize(script string) ([]any, error) {
 type Block struct {
 	body   []any
 	closed bool
+	env    *Scope
 }
 
 func (b *Block) String() string {
@@ -474,10 +482,16 @@ func (s *Stack) Dump() string {
 	return strings.Join(out, "\n")
 }
 
+type Scope struct {
+	vars   map[string]any
+	parent *Scope
+}
+
 type Frame struct {
-	code []any
-	pos  int
-	vars map[string]any
+	code  []any
+	pos   int
+	scope *Scope
+	block *Block
 }
 
 type CallStack struct {
@@ -485,17 +499,24 @@ type CallStack struct {
 	stack  *Stack
 }
 
-func (s *CallStack) PushFrame(code []any) {
+func (s *CallStack) CurrentScope() *Scope {
+	return s.frames[len(s.frames)-1].scope
+}
+
+func (s *CallStack) PushFrame(block *Block) {
+	scope := &Scope{parent: block.env}
 	if len(s.frames) > 1 {
 		top := s.frames[len(s.frames)-1]
 		if top.pos == len(top.code) {
 			// Tail call optimization. Re-use current top frame.
 			top.pos = 0
-			top.code = code
+			top.code = block.body
+			top.scope = scope
+			top.block = block
 			return
 		}
 	}
-	s.frames = append(s.frames, &Frame{code, 0, nil})
+	s.frames = append(s.frames, &Frame{block.body, 0, scope, block})
 }
 
 func (s *CallStack) Return() {
@@ -525,23 +546,33 @@ func (s *CallStack) NextToken() any {
 	}
 }
 
-func (s *CallStack) SetVar(name string, value any) {
-	top := s.frames[len(s.frames)-1]
-	if top.vars == nil {
-		top.vars = make(map[string]any)
+func (s *CallStack) DeclVar(name string, value any) {
+	scope := s.CurrentScope()
+	if scope.vars == nil {
+		scope.vars = make(map[string]any)
 	}
-	top.vars[name] = value
+	scope.vars[name] = value
+}
+
+func (s *CallStack) SetVar(name string, value any) {
+	for scope := s.CurrentScope(); scope != nil; scope = scope.parent {
+		if _, ok := scope.vars[name]; ok {
+			scope.vars[name] = value
+			return
+		}
+	}
+	panic(fmt.Sprintf("no such var: %q", name))
 }
 
 func (s *CallStack) GetVar(name string) any {
-	for i := len(s.frames) - 1; i >= 0; i-- {
-		if val, ok := s.frames[i].vars[name]; ok {
+	top := s.frames[len(s.frames)-1]
+	for scope := top.scope; scope != nil; scope = scope.parent {
+		if val, ok := scope.vars[name]; ok {
 			return val
 		}
 	}
 	if (name == "_" || name == "this") && len(s.frames) > 1 {
-		top := s.frames[len(s.frames)-1]
-		return &Block{top.code, true}
+		return top.block
 	}
 	if name == "#" {
 		return Num{uint64(s.stack.Len()), false}
@@ -580,7 +611,7 @@ func run(stack *Stack, globals map[string]any, input func() (string, error)) (sk
 		}
 
 		callStack := &CallStack{
-			frames: []*Frame{{tokens, 0, globals}},
+			frames: []*Frame{{code: tokens, scope: &Scope{vars: globals}}},
 			stack:  stack,
 		}
 
@@ -602,9 +633,16 @@ func run(stack *Stack, globals map[string]any, input func() (string, error)) (sk
 						stack.Push(&Block{})
 					} else if tok == OpEndBlock {
 						block.closed = true
-						// Push a frame with the compiled block just simply to
-						// handle the case of a containing block still being open.
-						callStack.PushFrame([]any{stack.Pop()})
+						closed := stack.Pop().(*Block)
+						if !stack.Empty() {
+							if outer, ok := stack.Top().(*Block); ok && !outer.closed {
+								outer.body = append(outer.body, closed)
+								continue
+							}
+						}
+						closed.env = callStack.CurrentScope()
+						stack.Push(closed)
+						continue
 					} else {
 						block.body = append(block.body, tok)
 					}
@@ -613,8 +651,14 @@ func run(stack *Stack, globals map[string]any, input func() (string, error)) (sk
 			}
 
 			switch v := tok.(type) {
-			case Num, *Block:
+			case Num:
 				stack.Push(v)
+			case *Block:
+				stack.Push(&Block{
+					body:   v.body,
+					closed: v.closed,
+					env:    callStack.CurrentScope(),
+				})
 			case Op:
 				switch v {
 				// Arithmetic
@@ -755,7 +799,7 @@ func run(stack *Stack, globals map[string]any, input func() (string, error)) (sk
 				case OpStartBlock:
 					stack.Push(&Block{})
 				case OpExecute:
-					callStack.PushFrame(stack.PopBlock().body)
+					callStack.PushFrame(stack.PopBlock())
 				case OpStartCall:
 					callBlocks = append(callBlocks, stack.PopBlock())
 				case OpEndCall:
@@ -764,28 +808,30 @@ func run(stack *Stack, globals map[string]any, input func() (string, error)) (sk
 					}
 					block := callBlocks[len(callBlocks)-1]
 					callBlocks = callBlocks[:len(callBlocks)-1]
-					callStack.PushFrame(block.body)
+					callStack.PushFrame(block)
 				case OpExecuteEq:
 					block := stack.PopBlock()
 					if stack.PopNum().AsFloat() == 0 {
-						callStack.PushFrame(block.body)
+						callStack.PushFrame(block)
 					}
 				case OpExecuteNe:
 					block := stack.PopBlock()
 					if stack.PopNum().AsFloat() != 0 {
-						callStack.PushFrame(block.body)
+						callStack.PushFrame(block)
 					}
 				case OpExecuteLt:
 					block := stack.PopBlock()
 					if stack.PopNum().AsFloat() < 0 {
-						callStack.PushFrame(block.body)
+						callStack.PushFrame(block)
 					}
 				case OpExecuteGt:
 					block := stack.PopBlock()
 					if stack.PopNum().AsFloat() > 0 {
-						callStack.PushFrame(block.body)
+						callStack.PushFrame(block)
 					}
 				}
+			case OpDeclVar:
+				callStack.DeclVar(string(v), stack.Pop())
 			case OpSetVar:
 				callStack.SetVar(string(v), stack.Pop())
 			case OpUseVar:
