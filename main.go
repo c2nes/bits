@@ -68,6 +68,8 @@ const (
 	OpStartBlock
 	OpEndBlock
 	OpExecute
+	OpStartCall
+	OpEndCall
 	OpExecuteEq
 	OpExecuteNe
 	OpExecuteLt
@@ -159,6 +161,8 @@ var tokenMap = []struct {
 	{"@<", OpExecuteLt},
 	{"@>", OpExecuteGt},
 	// Unconditional execution
+	{"@(", OpStartCall},
+	{")", OpEndCall},
 	{"call", OpExecute},
 	{"@", OpExecute},
 }
@@ -318,7 +322,11 @@ func popToken(script string) (any, string, error) {
 
 	execVar := reExecVar.FindString(script)
 	if execVar != "" {
-		return []any{OpUseVar(execVar[1:]), OpExecute}, script[len(execVar):], nil
+		rest := script[len(execVar):]
+		if strings.HasPrefix(rest, "(") {
+			return []any{OpUseVar(execVar[1:]), OpStartCall}, rest[1:], nil
+		}
+		return []any{OpUseVar(execVar[1:]), OpExecute}, rest, nil
 	}
 
 	for _, e := range tokenMap {
@@ -536,13 +544,18 @@ func run(stack *Stack, globals map[string]any, input func() (string, error)) (sk
 		}
 	}()
 	skipOutput = false
+	var callBlocks []*Block
 
 	for {
 		var src string
 		src, err = input()
 		if err != nil {
 			if err == io.EOF {
-				err = nil
+				if len(callBlocks) > 0 {
+					err = fmt.Errorf("unclosed call")
+				} else {
+					err = nil
+				}
 				return
 			}
 			return
@@ -707,6 +720,15 @@ func run(stack *Stack, globals map[string]any, input func() (string, error)) (sk
 					stack.Push(&Block{})
 				case OpExecute:
 					callStack.PushFrame(stack.PopBlock().body)
+				case OpStartCall:
+					callBlocks = append(callBlocks, stack.PopBlock())
+				case OpEndCall:
+					if len(callBlocks) == 0 {
+						panic("unexpected )")
+					}
+					block := callBlocks[len(callBlocks)-1]
+					callBlocks = callBlocks[:len(callBlocks)-1]
+					callStack.PushFrame(block.body)
 				case OpExecuteEq:
 					block := stack.PopBlock()
 					if stack.PopNum().AsFloat() == 0 {

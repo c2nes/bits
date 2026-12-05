@@ -94,6 +94,18 @@ func TestRun(t *testing.T) {
 		{"execute ne negative", "-5 { 42 } @!", []any{uint64(42)}, ""},
 		{"execute ne int64 min", "i64min { 42 } @!", []any{uint64(42)}, ""},
 		{"execute ne loop", "-3 { dup 1 + dup $_ @! } @", []any{int64(-3), int64(-2), int64(-1), int64(0)}, ""},
+
+		// Call syntax (@(...), @name(...))
+		{"anon call with args", "{ - } @(10 3)", []any{uint64(7)}, ""},
+		{"anon call zero args", "{ 42 } @()", []any{uint64(42)}, ""},
+		{"named call with args", "{ - } =sub @sub(10 3)", []any{uint64(7)}, ""},
+		{"named call zero args", "{ 42 } =f @f()", []any{uint64(42)}, ""},
+		{"partial call on stack", "{ - } =sub 10 @sub(3)", []any{uint64(7)}, ""},
+		{"nested calls", "{ - } =sub { + } =add @sub(@add(10 5) 3)", []any{uint64(12)}, ""},
+		{"args see existing f var", "99 =f { + } =add @add($f 1)", []any{uint64(100)}, ""},
+		{"nested call inside block", "{ - } =sub { @sub(10 3) } @", []any{uint64(7)}, ""},
+		{"unexpected close paren", ")", nil, "unexpected )"},
+		{"unclosed call", "{ + } @(1 2", nil, "unclosed call"},
 	}
 
 	for _, tc := range testCases {
@@ -307,6 +319,22 @@ func TestStdlibBitOps(t *testing.T) {
 	})
 }
 
+func TestStdlibCallSyntax(t *testing.T) {
+	runWithStdlib(t, []struct {
+		name          string
+		script        string
+		expectedStack []any
+	}{
+		{"do_n", "0 @do_n(5 { 2 + })", []any{uint64(10)}},
+		{"ifelse true", "@ifelse(5 { 10 } { 20 })", []any{uint64(10)}},
+		{"ifelse false", "@ifelse(0 { 10 } { 20 })", []any{uint64(20)}},
+		{"rotl full", "@rotl(0x8000000000000001 1)", []any{uint64(3)}},
+		{"rotl chained", "0x8000000000000001 @rotl(1)", []any{uint64(3)}},
+		{"nested min max", "@min(10 @max(2 8))", []any{uint64(8)}},
+		{"gcd", "@gcd(48 18)", []any{uint64(6)}},
+	})
+}
+
 func TestTokenize(t *testing.T) {
 	testCases := []struct {
 		name           string
@@ -333,6 +361,11 @@ func TestTokenize(t *testing.T) {
 			name:           "conditional execute operators",
 			script:         "@ @= @! @< @>",
 			expectedTokens: []any{OpExecute, OpExecuteEq, OpExecuteNe, OpExecuteLt, OpExecuteGt},
+		},
+		{
+			name:           "call syntax",
+			script:         "@(1 2) @foo(3 4)",
+			expectedTokens: []any{OpStartCall, uint64(1), uint64(2), OpEndCall, OpUseVar("foo"), OpStartCall, uint64(3), uint64(4), OpEndCall},
 		},
 		{
 			name:           "stack depth var with comment",

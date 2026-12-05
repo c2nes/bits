@@ -10,13 +10,11 @@
     $n $i -
     {
       @block
-      $i 1 +
-      @loop
+      @loop($i 1 +)
     } @>
   }=loop
 
-  0
-  @loop
+  @loop(0)
 }=do_n
 
 // while($block): execute `block` repeatedly until the top of the stack is 0
@@ -59,7 +57,7 @@
 
 // clear(): drop all values from the stack
 {
-  $# { drop } @do_n
+  @do_n($# { drop })
 }=clear
 
 // --- Stack aggregates ---
@@ -67,13 +65,13 @@
 // sum(): sum all values in the stack (0 if empty)
 {
   $# { 0 } @=
-  $# 1 - { + } @do_n
+  @do_n($# 1 - { + })
 }=sum
 
 // prod(): multiply all values in the stack (1 if empty)
 {
   $# { 1 } @=
-  $# 1 - { * } @do_n
+  @do_n($# 1 - { * })
 }=prod
 
 // avg(): arithmetic mean of all values in the stack (0 if empty)
@@ -119,21 +117,21 @@
 // gcd($a, $b): greatest common divisor of two integers
 {
   @abs swap @abs swap
-  {
+  @while({
     =b =a
     $b
-    $a $b @mod
-  } @while
+    @mod($a $b)
+  })
 }=gcd
 
 // fact($n): factorial of n
 {
   1 swap
-  {
+  @while({
     =n
     $n *
     $n 1 -
-  } @while
+  })
 }=fact
 
 // --- Bit manipulation ---
@@ -141,11 +139,11 @@
 // popcount($x): count the number of set bits in the top value on the stack
 {
   bits 0 swap
-  {
+  @while({
     =n
     $n 1 & u64 +
     $n 1 >>
-  } @while
+  })
 }=popcount
 
 // parity($x): 1 if popcount(x) is odd, 0 if even
@@ -162,24 +160,24 @@
 {
   bits u64
   0 swap
-  {
+  @while({
     1 >> swap 1 + swap
-  } @while
+  })
 }=bitlen
 
 // clz($x): count leading zero bits in 64-bit representation
 {
   bits u64
   64 swap
-  {
+  @while({
     1 >> swap 1 - swap
-  } @while
+  })
 }=clz
 
 // ctz($x): count trailing zero bits (64 for 0)
 {
   bits u64 =x
-  $x { $x $x ~ 1 + & @bitlen 1 - } { 64 } @ifelse
+  @ifelse($x { $x $x ~ 1 + & @bitlen 1 - } { 64 })
 }=ctz
 
 // rotl($x, $k): rotate 64-bit x left by k bits
@@ -235,5 +233,5 @@ $bswap64 =bswap
   $x 0xcccccccccccccccc & 2 >> | =x
   $x 0x0f0f0f0f0f0f0f0f & 4 <<
   $x 0xf0f0f0f0f0f0f0f0 & 4 >> | =x
-  $x @bswap64
+  @bswap64($x)
 }=bitrev
