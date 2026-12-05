@@ -2,6 +2,7 @@ package main
 
 import (
 	"bufio"
+	_ "embed"
 	"flag"
 	"fmt"
 	"io"
@@ -19,7 +20,7 @@ import (
 var reDecNumber = regexp.MustCompile(`(?i)^[+-]?(\d+(\.\d*)?|\.\d+?)(e[+-]?\d+)?`)
 var reHexNumber = regexp.MustCompile(`(?i)^[+-]?0x[0-9a-f]+(\.[0-9a-f]*)?(p[+-]?\d+)?`)
 var reBinNumber = regexp.MustCompile(`(?i)^[+-]?0b[01]+(\.[01]*)?(p[+-]?\d+)?`)
-var reComment = regexp.MustCompile(`(?m)^(#|//).*?$`)
+var reComment = regexp.MustCompile(`^(#|//)[^\n]*`)
 
 var reSetVar = regexp.MustCompile(`^=\w+`)
 var reUseVar = regexp.MustCompile(`^\$(\w+|#)`)
@@ -810,10 +811,14 @@ func fileExists(fn string) bool {
 	return err == nil
 }
 
+//go:embed stdlib.bits
+var stdlibScript string
+
 func main() {
 	sanitizeArgs()
 	useFile := flag.Bool("f", false, `read input from a file`)
 	useArgs := flag.Bool("c", false, `use command line arguments as input`)
+	useStdlib := flag.Bool("s", true, `load the builtin stdlib`)
 	useRc := flag.Bool("i", true, `load the rc.bits file`)
 	quiet := flag.Bool("q", false, `skip automatic dumping of the stack on exit`)
 	flag.Parse()
@@ -859,6 +864,12 @@ func main() {
 
 	var stack Stack
 	vars := make(map[string]any)
+
+	if *useStdlib {
+		if _, err := run(&stack, vars, stringInput(stdlibScript)); err != nil {
+			log.Fatalf("error: while loading stdlib: %v\n", err)
+		}
+	}
 
 	if *useRc {
 		rc, err := RcFile()

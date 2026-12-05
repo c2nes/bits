@@ -164,9 +164,7 @@ func runWithStdlib(t *testing.T, testCases []struct {
 		t.Run(tc.name, func(t *testing.T) {
 			var stack Stack
 			vars := make(map[string]any)
-			stdlibInput, cleanup := fileInput("stdlib.bits")
-			defer cleanup()
-			if _, err := run(&stack, vars, stdlibInput); err != nil {
+			if _, err := run(&stack, vars, stringInput(stdlibScript)); err != nil {
 				t.Fatalf("failed to load stdlib.bits: %v", err)
 			}
 
@@ -253,9 +251,6 @@ func TestStdlibMath(t *testing.T) {
 		{"gcd negative", "-48 18 @gcd", []any{int64(6)}},
 		{"fact 0", "0 @fact", []any{uint64(1)}},
 		{"fact 5", "5 @fact", []any{uint64(120)}},
-		{"fib 1", "1 @fib", []any{uint64(1)}},
-		{"fib 2", "2 @fib", []any{uint64(2)}},
-		{"fib 10", "10 @fib", []any{uint64(89)}},
 	})
 }
 
@@ -323,6 +318,11 @@ func TestTokenize(t *testing.T) {
 			name:           "basic with comment",
 			script:         "1 2 + 0x10 // comment\n-3.14",
 			expectedTokens: []any{uint64(1), uint64(2), OpAdd, uint64(16), float64(-3.14)},
+		},
+		{
+			name:           "multiline with later comment",
+			script:         "1 2 +\n// comment\n3 +",
+			expectedTokens: []any{uint64(1), uint64(2), OpAdd, uint64(3), OpAdd},
 		},
 		{
 			name:           "all operators",

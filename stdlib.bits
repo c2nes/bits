@@ -136,29 +136,6 @@
   } @while
 }=fact
 
-// fib($n): compute the nth Fibonacci number
-{
-  i64 =n
-
-  $n 2 -
-  {
-    1
-  } @<
-
-  $n 1 -
-  {
-    1
-    2
-    $n 2 -
-    {
-      =b =a
-      $b
-      $a $b +
-    } @do_n
-    swap drop
-  } @>
-}=fib
-
 // --- Bit manipulation ---
 
 // popcount($x): count the number of set bits in the top value on the stack

@@ -83,6 +83,7 @@ bits    0x40000000
 | ---- | ------- | ----------- |
 | `-f` | `false` | Read input from a file. |
 | `-c` | `false` | Use command line arguments as input. |
+| `-s` | `true`  | Load the built-in standard library (`stdlib.bits`). |
 | `-i` | `true`  | Load `$XDG_CONFIG_HOME/bits/rc.bits` (or `~/.config/bits/rc.bits`). |
 | `-q` | `false` | Skip automatic dumping of the stack on exit. |
 
@@ -218,7 +219,7 @@ Numbers may be input in decimal, hexadecimal, or binary. Examples,
 
 ## Standard library (`stdlib.bits`)
 
-[stdlib.bits](stdlib.bits) defines additional helper functions that can be loaded from `rc.bits`:
+[stdlib.bits](stdlib.bits) is embedded into the binary and loaded by default (disable with `-s=false`):
 
 | Function    | Stack / Arguments       | Description                                                         |
 | ----------- | ----------------------- | ------------------------------------------------------------------- |
@@ -239,7 +240,6 @@ Numbers may be input in decimal, hexadecimal, or binary. Examples,
 | `@mod`      | `a b @mod`              | Remainder of integer division `a / b`.                              |
 | `@gcd`      | `a b @gcd`              | Greatest common divisor of `a` and `b`.                             |
 | `@fact`     | `n @fact`               | Factorial `n!`.                                                     |
-| `@fib`      | `n @fib`                | Compute the `n`th Fibonacci number.                                 |
 | `@popcount` | `x @popcount`           | Count set bits in `x`.                                              |
 | `@parity`   | `x @parity`             | `1` if `popcount(x)` is odd, `0` if even.                           |
 | `@mask`     | `n @mask`               | Bitmask with the lowest `n` bits set.                               |
