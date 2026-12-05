@@ -1,28 +1,23 @@
 
 // --- Control flow ---
 
+// while($cond, $block): execute `block` repeatedly while `cond` is non-zero
+{
+  :=block :=cond
+  {
+    $_ :=continue
+    @cond {
+      @block
+      @continue
+    } @!
+  } @
+}:=while
+
 // do_n($n, $block): execute `block` `n` times
 {
   :=block :=n
-
-  {
-    :=i
-    $n $i -
-    {
-      @block
-      @loop($i 1 +)
-    } @>
-  }:=loop
-
-  @loop(0)
+  @while({ $n 0 > } { @block $n 1 - =n })
 }:=do_n
-
-// while($block): execute `block` repeatedly until the top of the stack is 0
-{
-  :=block
-  . { @block . $_ @! } @!
-  drop
-}:=while
 
 // ifelse($cond, $then, $else): execute `then` if `cond` != 0, otherwise `else`
 {
@@ -62,16 +57,21 @@
 
 // --- Stack aggregates ---
 
+// reduce($init, $op): fold all values on the stack using `op` (`init` if empty)
+{
+  :=op :=init
+  $# { $init } @=
+  @while({ $# 1 > } { @op })
+}:=reduce
+
 // sum(): sum all values in the stack (0 if empty)
 {
-  $# { 0 } @=
-  @do_n($# 1 - { + })
+  @reduce(0 { + })
 }:=sum
 
 // prod(): multiply all values in the stack (1 if empty)
 {
-  $# { 1 } @=
-  @do_n($# 1 - { * })
+  @reduce(1 { * })
 }:=prod
 
 // avg(): arithmetic mean of all values in the stack (0 if empty)
@@ -88,24 +88,26 @@
   . { ! } @<
 }:=abs
 
+// cmp($a, $b): -1 if a < b, 0 if a == b, 1 if a > b
+{
+  :=b :=a
+  0
+  $a $b < { drop -1 } @!
+  $a $b > { drop 1 } @!
+}:=cmp
+
 // min($a, $b): smaller of the top two values on the stack
 {
   :=b :=a
-  $a f64 $b f64 -
-  . { drop $a $b - i64 } @=
-  :=d
   $b
-  $d { drop $a } @<
+  $a $b < { drop $a } @!
 }:=min
 
 // max($a, $b): larger of the top two values on the stack
 {
   :=b :=a
-  $a f64 $b f64 -
-  . { drop $a $b - i64 } @=
-  :=d
   $b
-  $d { drop $a } @>
+  $a $b > { drop $a } @!
 }:=max
 
 // mod($a, $b): remainder of integer division a / b
@@ -116,34 +118,23 @@
 
 // gcd($a, $b): greatest common divisor of two integers
 {
-  @abs swap @abs swap
-  @while({
-    :=b :=a
-    $b
-    @mod($a $b)
-  })
+  @abs :=b @abs :=a
+  @while({ $b 0 > } { @mod($a $b) $b =a =b })
+  $a
 }:=gcd
 
 // fact($n): factorial of n
 {
-  1 swap
-  @while({
-    :=n
-    $n *
-    $n 1 -
-  })
+  :=n 1
+  @while({ $n 0 > } { $n * $n 1 - =n })
 }:=fact
 
 // --- Bit manipulation ---
 
 // popcount($x): count the number of set bits in the top value on the stack
 {
-  bits 0 swap
-  @while({
-    :=n
-    $n 1 & u64 +
-    $n 1 >>
-  })
+  bits :=n 0
+  @while({ $n 0 > } { $n 1 & u64 + $n 1 >> =n })
 }:=popcount
 
 // parity($x): 1 if popcount(x) is odd, 0 if even
@@ -158,26 +149,19 @@
 
 // bitlen($x): minimum number of bits required to represent unsigned x
 {
-  bits u64
-  0 swap
-  @while({
-    1 >> swap 1 + swap
-  })
+  bits u64 :=n 0
+  @while({ $n 0 > } { 1 + $n 1 >> =n })
 }:=bitlen
 
 // clz($x): count leading zero bits in 64-bit representation
 {
-  bits u64
-  64 swap
-  @while({
-    1 >> swap 1 - swap
-  })
+  64 swap @bitlen -
 }:=clz
 
 // ctz($x): count trailing zero bits (64 for 0)
 {
   bits u64 :=x
-  @ifelse($x { $x $x ~ 1 + & @bitlen 1 - } { 64 })
+  @ifelse($x { @bitlen($x $x ~ 1 + &) 1 - } { 64 })
 }:=ctz
 
 // rotl($x, $k): rotate 64-bit x left by k bits

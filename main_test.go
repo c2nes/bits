@@ -242,10 +242,11 @@ func TestStdlibWhile(t *testing.T) {
 		script        string
 		expectedStack []any
 	}{
-		{"zero iterations", "0 { 1 + } @while", []any{}},
-		{"countdown", "5 { dup 1 - } @while", []any{uint64(5), uint64(4), uint64(3), uint64(2), uint64(1)}},
-		{"negative count up", "-3 { dup 1 + } @while", []any{int64(-3), int64(-2), int64(-1)}},
-		{"preserves stack below", "99 3 { 1 - } @while", []any{uint64(99)}},
+		{"zero iterations", "0 :=i @while({ $i 0 > } { 1 + })", []any{}},
+		{"countdown", "5 :=n @while({ $n 0 > } { $n $n 1 - =n })", []any{uint64(5), uint64(4), uint64(3), uint64(2), uint64(1)}},
+		{"negative count up", "-3 :=n @while({ $n 0 < } { $n $n 1 + =n })", []any{int64(-3), int64(-2), int64(-1)}},
+		{"preserves stack below", "99 3 :=n @while({ $n 0 > } { $n 1 - =n })", []any{uint64(99)}},
+		{"do_n negative", "99 @do_n(-3 { 1 + })", []any{uint64(99)}},
 	})
 }
 
@@ -266,6 +267,8 @@ func TestStdlibControlAndStack(t *testing.T) {
 		{"clear empty", "@clear", []any{}},
 		{"prod empty", "@prod", []any{uint64(1)}},
 		{"prod values", "2 3 4 @prod", []any{uint64(24)}},
+		{"reduce empty", "@reduce(99 { + })", []any{uint64(99)}},
+		{"reduce bitwise or", "1 2 4 @reduce(0 { | })", []any{uint64(7)}},
 		{"avg empty", "@avg", []any{uint64(0)}},
 		{"avg ints", "1 2 @avg", []any{float64(1.5)}},
 		{"avg three", "10 20 30 @avg", []any{float64(20)}},
@@ -281,6 +284,10 @@ func TestStdlibMath(t *testing.T) {
 		{"abs positive", "5 @abs", []any{uint64(5)}},
 		{"abs negative", "-5 @abs", []any{int64(5)}},
 		{"abs float", "-1.5 @abs", []any{float64(1.5)}},
+		{"cmp lt", "3 5 @cmp", []any{int64(-1)}},
+		{"cmp eq", "5 5 @cmp", []any{uint64(0)}},
+		{"cmp gt", "5 3 @cmp", []any{uint64(1)}},
+		{"cmp u64max", "u64max 1 - u64max @cmp", []any{int64(-1)}},
 		{"min uints", "3 5 @min", []any{uint64(3)}},
 		{"min uints reversed", "5 3 @min", []any{uint64(3)}},
 		{"min signed", "i64min i64max @min", []any{int64(math.MinInt64)}},
@@ -366,7 +373,7 @@ func TestStdlibCallSyntax(t *testing.T) {
 		{"nested min max", "@min(10 @max(2 8))", []any{uint64(8)}},
 		{"gcd", "@gcd(48 18)", []any{uint64(6)}},
 		{"do_n lexical no shadow", "10 :=i 0 @do_n(3 { $i + })", []any{uint64(30)}},
-		{"while lexical no shadow", "42 :=block 0 3 { :=k $block + $k 1 - } @while", []any{uint64(126)}},
+		{"while lexical no shadow", "42 :=block 0 3 :=k @while({ $k 0 > } { $block + $k 1 - =k })", []any{uint64(126)}},
 		{"ifelse lexical no shadow", "77 :=then @ifelse(1 { $then } { 0 })", []any{uint64(77)}},
 		{"accumulate outer var in do_n", "0 :=total @do_n(5 { $total 10 + =total }) $total", []any{uint64(50)}},
 	})

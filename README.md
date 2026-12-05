@@ -131,10 +131,12 @@ Numbers may be input in decimal, hexadecimal, or binary. Examples,
 
 ## Variables and blocks
 
-- `=name` pops the top of the stack and stores it in `name` on the current call frame (`name` matches `[0-9A-Za-z_]+`).
-- `$name` pushes the value of `name`, searching from the innermost call frame outward.
+- `:=name` pops the top of the stack and declares (or redeclares) `name` in the current lexical scope (`name` matches `[0-9A-Za-z_]+`).
+- `=name` pops the top of the stack and updates an existing `name` in the nearest enclosing lexical scope (errors if undeclared).
+- `$name` pushes the value of `name`, searching the lexical scope chain outward.
 - `@name` is shorthand for `$name @` (pushes and executes a block variable).
-- `{ ... }` defines a block value on the stack without executing it. Tail calls (`@`, `@=`, `@!`, `@<`, `@>` as the last token in a block) reuse the current frame.
+- `@(args)` and `@name(args)` pop/look up the block, evaluate `args` left-to-right onto the stack, and execute the block (equivalent to `args { ... } @` / `args @name`).
+- `{ ... }` defines a block closure capturing its enclosing lexical scope without executing it yet. Tail calls (`@`, `)`, `@=`, `@!`, `@<`, `@>` as the last token in a block) reuse the current call frame.
 
 ### Builtin variables
 
@@ -178,6 +180,12 @@ Numbers may be input in decimal, hexadecimal, or binary. Examples,
 | ------- | --------------- | --------------------------------------------------------------------- |
 | `<<`    |                 | Left shift. For floats interpreted as multiplication by a power of 2. |
 | `>>`    |                 | Right shift. For floats interpreted as division by a power of 2.      |
+| `==`    |                 | Equal (`1` if true, `0` if false).                                    |
+| `!=`    |                 | Not equal (`1` if true, `0` if false).                                |
+| `<`     |                 | Less than (`1` if true, `0` if false).                                |
+| `<=`    |                 | Less than or equal (`1` if true, `0` if false).                       |
+| `>`     |                 | Greater than (`1` if true, `0` if false).                             |
+| `>=`    |                 | Greater than or equal (`1` if true, `0` if false).                    |
 | `**`    |                 | Exponentiation.                                                       |
 | `*`     |                 | Multiplication.                                                       |
 | `/`     |                 | Division.                                                             |
@@ -212,6 +220,7 @@ Numbers may be input in decimal, hexadecimal, or binary. Examples,
 | `{`     |                 | Start a block.                                                        |
 | `}`     |                 | End a block.                                                          |
 | `@`     | `call`          | Pop and execute a block.                                              |
+| `@(...)`|                 | Pop a block, evaluate `...` onto the stack, and execute the block.    |
 | `@=`    |                 | Pop block and number; execute block if number `== 0`.                 |
 | `@!`    |                 | Pop block and number; execute block if number `!= 0`.                 |
 | `@<`    |                 | Pop block and number; execute block if number `< 0`.                  |
@@ -223,18 +232,20 @@ Numbers may be input in decimal, hexadecimal, or binary. Examples,
 
 | Function    | Stack / Arguments       | Description                                                         |
 | ----------- | ----------------------- | ------------------------------------------------------------------- |
-| `@do_n`     | `n { block } @do_n`     | Execute `block` `n` times.                                          |
-| `@while`    | `x { block } @while`    | Execute `block` repeatedly until the top of the stack is `0`.       |
+| `@do_n`     | `n { block } @do_n`         | Execute `block` `n` times.                                      |
+| `@while`    | `{ cond } { block } @while` | Execute `block` repeatedly while `cond` is non-zero.            |
 | `@ifelse`   | `c { t } { e } @ifelse` | Execute `t` if `c != 0`, otherwise execute `e`.                     |
 | `@over`     | `a b @over`             | Duplicate the second item onto the top (`a b a`).                   |
 | `@rot`      | `a b c @rot`            | Rotate the top three items left (`b c a`).                          |
 | `@nip`      | `a b @nip`              | Drop the second item (`b`).                                         |
 | `@tuck`     | `a b @tuck`             | Copy the top item below the second (`b a b`).                       |
 | `@clear`    | `@clear`                | Drop all values from the stack.                                     |
+| `@reduce`   | `init { op } @reduce`   | Fold all values on the stack with `op` (`init` if empty).           |
 | `@sum`      | `@sum`                  | Sum all values on the stack (`0` if empty).                         |
 | `@prod`     | `@prod`                 | Multiply all values on the stack (`1` if empty).                    |
 | `@avg`      | `@avg`                  | Arithmetic mean of all values on the stack (`0` if empty).          |
 | `@abs`      | `x @abs`                | Absolute value of `x`.                                              |
+| `@cmp`      | `a b @cmp`              | `-1` if `a < b`, `0` if `a == b`, `1` if `a > b`.                   |
 | `@min`      | `a b @min`              | Smaller of `a` and `b`.                                             |
 | `@max`      | `a b @max`              | Larger of `a` and `b`.                                              |
 | `@mod`      | `a b @mod`              | Remainder of integer division `a / b`.                              |
