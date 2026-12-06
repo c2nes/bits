@@ -134,17 +134,16 @@ Numbers may be input in decimal, hexadecimal, or binary. Examples,
 Arbitrary-width bit sequences (`bitstr[N]`, displayed MSB-to-LSB left-to-right, 1-based LSB indexing) preserve exact widths and leading zeros:
 
 ```
-b:0010_1          // 5-bit bit string (leading zeros preserved)
-b:101:5           // 5-bit bit string zero-padded via :5 (same as b:101 :5)
-b:                // 0-bit empty bit string
-b::5              // 5 zero bits (b:00000; b: followed by :5)
-x:0f              // 8-bit bit string (4 bits per hex digit)
-x:1f:5            // low 5 bits (b:11111)
-d:42              // minimal-width unsigned bit string (b:101010)
-d:42:8            // 8-bit decimal bit string (b:00101010)
-0xdeadbeef:16     // low 16 bits as bitstr[16] (x:beef)
-0xdeadbeef u32 ::16 // high 16 bits as bitstr[16] (x:dead)
-0xdeadbeef:16:8   // 8 bits from 1-based bit 16 down through 9 (x:be)
+0b0010_1:5        // 5-bit bit string (leading zeros preserved via :5)
+0b101:5           // 5-bit bit string zero-padded via :5 (0b00101:5)
+0:0               // 0-bit empty bit string
+0:5               // 5 zero bits (0b00000:5)
+0x0f:8            // 8-bit bit string (0b00001111:8)
+42::              // minimal-width unsigned bit string (0b101010:6)
+42:8              // 8-bit bit string from decimal (0b00101010:8)
+0xdeadbeef:16     // low 16 bits as bitstr[16] (0xbeef:16)
+0xdeadbeef u32 ::16 // high 16 bits as bitstr[16] (0xdead:16)
+0xdeadbeef:16:8   // 8 bits from 1-based bit 16 down through 9 (0xbe:8)
 1.5 f32 ::        // convert float32 to bitstr[32] (:: N without space is ::N)
 ```
 
@@ -265,7 +264,7 @@ Defined in [stdlib.bits](stdlib.bits):
 
 ## Standard library (`stdlib.bits`)
 
-[stdlib.bits](stdlib.bits) is embedded into the binary and loaded by default (disable with `-s=false`). Some loop-heavy stdlib functions (`popcount`, `bitlen`, `clz`, `ctz`, `bswap*`, `bitrev`, `bpopcount`, `bclz`, `bctz`) are backed by fast Go implementations injected at startup when stdlib is enabled:
+[stdlib.bits](stdlib.bits) is embedded into the binary and loaded by default (disable with `-s=false`). Some loop-heavy stdlib functions (`popcount`, `bitlen`, `clz`, `ctz`, `bswap*`, `bitrev`, `bpopcount`, `bclz`, `bctz`, `fdec`) are backed by fast Go implementations injected at startup when stdlib is enabled:
 
 | Function    | Stack / Arguments       | Description                                                         |
 | ----------- | ----------------------- | ------------------------------------------------------------------- |
@@ -314,3 +313,4 @@ Defined in [stdlib.bits](stdlib.bits):
 | `f32join`   | `s e m f32join`         | Assemble `(sign, exp, man)` bit strings into a `float32`.           |
 | `f64parts`  | `x f64parts`            | Split `float64` into `(sign[1], exp[11], man[52])` bit strings.     |
 | `f64join`   | `s e m f64join`         | Assemble `(sign, exp, man)` bit strings into a `float64`.           |
+| `fdec`      | `x fdec`                | Split finite float into shortest round-trip `(sign, exp10, mantissa)`.|

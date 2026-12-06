@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"math"
 	"math/big"
+	"strconv"
+	"strings"
 )
 
 type Num struct {
@@ -525,3 +527,46 @@ func (n Num) OpLt(m Num) Num { c, ok := cmpNum(n, m); return boolNum(ok && c < 0
 func (n Num) OpLe(m Num) Num { c, ok := cmpNum(n, m); return boolNum(ok && c <= 0) }
 func (n Num) OpGt(m Num) Num { c, ok := cmpNum(n, m); return boolNum(ok && c > 0) }
 func (n Num) OpGe(m Num) Num { c, ok := cmpNum(n, m); return boolNum(ok && c >= 0) }
+
+// OpFDec decomposes a finite float into shortest round-trip decimal parts:
+// (sign in {-1, +1}, base-10 exponent, unsigned mantissa) where value = sign * man * 10^exp10.
+func (n Num) OpFDec() (Num, Num, Num) {
+	f := n.AsFloat()
+	bitSize := 64
+	if _, ok := n.val.(float32); ok {
+		bitSize = 32
+	}
+	if math.IsNaN(f) || math.IsInf(f, 0) {
+		panic(fmt.Sprintf("fdec requires finite float, got %v", n.val))
+	}
+	sign := int64(1)
+	if math.Signbit(f) {
+		sign = -1
+		f = math.Abs(f)
+	}
+	if f == 0 {
+		return Num{sign, false}, Num{int64(0), false}, Num{uint64(0), false}
+	}
+
+	s := strconv.FormatFloat(f, 'e', -1, bitSize)
+	mantStr, expStr, ok := strings.Cut(s, "e")
+	if !ok {
+		panic(fmt.Sprintf("fdec: unexpected format %q", s))
+	}
+	exp10, err := strconv.ParseInt(expStr, 10, 64)
+	if err != nil {
+		panic(err)
+	}
+	intPart, fracPart, hasDot := strings.Cut(mantStr, ".")
+	digits := intPart + fracPart
+	if hasDot {
+		exp10 -= int64(len(fracPart))
+	}
+	trimmed := strings.TrimRight(digits, "0")
+	exp10 += int64(len(digits) - len(trimmed))
+	man, err := strconv.ParseUint(trimmed, 10, 64)
+	if err != nil {
+		panic(err)
+	}
+	return Num{sign, false}, Num{exp10, false}, Num{man, false}
+}

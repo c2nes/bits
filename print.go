@@ -267,13 +267,13 @@ func (s Num) String() string {
 
 func (b BitString) Bin() string {
 	if b.len == 0 {
-		return "b:"
+		return "0:0"
 	}
 	s := b.bits.Text(2)
 	if len(s) < b.len {
 		s = strings.Repeat("0", b.len-len(s)) + s
 	}
-	return "b:" + s
+	return fmt.Sprintf("0b%s:%d", s, b.len)
 }
 
 func (b BitString) Short() string {
@@ -291,7 +291,7 @@ func (b BitString) String() string {
 		if len(hexStr) < hexDigits {
 			hexStr = strings.Repeat("0", hexDigits-len(hexStr)) + hexStr
 		}
-		kvs = append(kvs, "hex", "x:"+hexStr)
+		kvs = append(kvs, "hex", fmt.Sprintf("0x%s:%d", hexStr, b.len))
 	}
 	kvs = append(kvs, "popcnt", strconv.Itoa(b.PopCount()))
 	if b.len > 0 && b.len <= 64 {

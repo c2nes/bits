@@ -132,7 +132,10 @@ func TestRun(t *testing.T) {
 		{"builtin conditional target", "0 { 1 2 } @= +", []any{uint64(3)}, ""},
 		{"builtin conditional op", "0 $dup @= 9", nil, "runtime error: index out of range"},
 		{"self eval num var", "42 :=v v $v +", []any{uint64(84)}, ""},
-		{"self eval bitstr var", "b:101 :=bs bs len", []any{uint64(3)}, ""},
+		{"self eval bitstr var", "0b101:3 :=bs bs len", []any{uint64(3)}, ""},
+		{"var named d with slice", "123 :=d d:3", []any{mustBS("011")}, ""},
+		{"var named x with slice", "0xdeadbeef u32 :=x x:32:1", []any{mustBS("1")}, ""},
+		{"var named b with slice", "5 :=b b:2", []any{mustBS("01")}, ""},
 		{"symbolic ident", "{ 1 + } :=inc! inc!(41)", []any{uint64(42)}, ""},
 		{"arrow symbolic ident", "{ 1 + } :=->inc ->inc(4)", []any{uint64(5)}, ""},
 		{"longest ident prefix", "{ 10 } :=a { 20 } :=ab a ab", []any{uint64(10), uint64(20)}, ""},
@@ -439,11 +442,26 @@ func TestStdlibFastPathsMatchPureBits(t *testing.T) {
 		"0x0102030405060708 bswap64",
 		"0x0102030405060708 bswap",
 		"0x0f bitrev",
-		"b:101101 bpopcount",
-		"b:00101 bclz",
-		"b:0000 bclz",
-		"b:10100 bctz",
-		"b:0000 bctz",
+		"0b101101:6 bpopcount",
+		"0b00101:5 bclz",
+		"0:4 bclz",
+		"0b10100:5 bctz",
+		"0:4 bctz",
+		"0.1 fdec",
+		"-12.5 fdec",
+		"1000.0 fdec",
+		"0.0 fdec",
+		"-0.0 fdec",
+		"1.0 fdec",
+		"2.0 fdec",
+		"1.5 fdec",
+		"0.3 f32 fdec",
+		"0.3 f32 f64 fdec",
+		"0x7f7fffff u32 fbits fdec",
+		"0x00000001 u32 fbits fdec",
+		"0x0000000000000001 fbits fdec",
+		"0xffefffffffffffff fbits fdec",
+		"5 fdec",
 	}
 	for _, script := range cases {
 		t.Run(script, func(t *testing.T) {
@@ -479,9 +497,13 @@ func TestStdlibFastPathsMatchPureBits(t *testing.T) {
 func mustBS(s string) BitString {
 	base, bpd := 2, 1
 	switch {
-	case strings.HasPrefix(strings.ToLower(s), "x:"):
+	case strings.HasPrefix(strings.ToLower(s), "0x"):
+		s = s[2:]
 		base, bpd = 16, 4
+	case strings.HasPrefix(strings.ToLower(s), "0b"):
+		s = s[2:]
 	case strings.HasPrefix(strings.ToLower(s), "d:"):
+		s = s[2:]
 		base, bpd = 10, 0
 	}
 	bs, err := parseBitString(s, base, bpd)
@@ -498,129 +520,129 @@ func TestBitString(t *testing.T) {
 		expectedStack []any
 		expectedErr   string
 	}{
-		// Literals & width suffixes
-		{"empty bin", "b:", []any{mustBS("b:")}, ""},
-		{"empty bin width", "b::5", []any{mustBS("b:00000")}, ""},
-		{"bin leading zeros", "b:0010_1", []any{mustBS("b:00101")}, ""},
-		{"bin padded width", "b:101:5", []any{mustBS("b:00101")}, ""},
-		{"bin truncated width", "b:10110:3", []any{mustBS("b:110")}, ""},
-		{"hex literal", "x:0f", []any{mustBS("b:00001111")}, ""},
-		{"hex width 5", "x:1f:5", []any{mustBS("b:11111")}, ""},
-		{"hex 128 bit", "x:0123_4567_89ab_cdef_fedc_ba98_7654_3210 len", []any{uint64(128)}, ""},
-		{"empty dec", "d:", []any{mustBS("b:")}, ""},
-		{"empty dec width", "d::5", []any{mustBS("b:00000")}, ""},
-		{"dec zero", "d:0", []any{mustBS("b:0")}, ""},
-		{"dec minimal width", "d:5", []any{mustBS("b:101")}, ""},
-		{"dec padded width", "d:5:8", []any{mustBS("b:00000101")}, ""},
-		{"dec truncated width", "d:256:8", []any{mustBS("b:00000000")}, ""},
-		{"dec underscores", "d:1_000", []any{mustBS("b:1111101000")}, ""},
+		// Literals, underscores, & width suffixes
+		{"empty bitstr", "0:0", []any{mustBS("")}, ""},
+		{"zero bitstr width", "0:5", []any{mustBS("00000")}, ""},
+		{"bin underscores and width", "0b0010_1:5", []any{mustBS("00101")}, ""},
+		{"bin padded width", "0b101:5", []any{mustBS("00101")}, ""},
+		{"bin truncated width", "0b10110:3", []any{mustBS("110")}, ""},
+		{"hex literal width", "0x0f:8", []any{mustBS("00001111")}, ""},
+		{"hex width 5", "0x1f:5", []any{mustBS("11111")}, ""},
+		{"hex 128 bit underscores", "0x0123_4567_89ab_cdef_fedc_ba98_7654_3210 len", []any{uint64(128)}, ""},
+		{"dec zero ::", "0::", []any{mustBS("0")}, ""},
+		{"dec minimal width ::", "5::", []any{mustBS("101")}, ""},
+		{"dec padded width", "5:8", []any{mustBS("00000101")}, ""},
+		{"dec truncated width", "256:8", []any{mustBS("00000000")}, ""},
+		{"dec underscores", "1_000::", []any{mustBS("1111101000")}, ""},
 		{"bin 64 bit stays num", "0b" + strings.Repeat("1", 64), []any{uint64(math.MaxUint64)}, ""},
-		{"bin >64 bits auto bitstr", "0b1" + strings.Repeat("0", 64), []any{mustBS("b:1" + strings.Repeat("0", 64))}, ""},
-		{"bin >64 leading zeros auto bitstr", "0b" + strings.Repeat("0", 65) + "1", []any{mustBS("b:" + strings.Repeat("0", 65) + "1")}, ""},
-		{"hex >64 bits auto bitstr", "0x1" + strings.Repeat("0", 16), []any{mustBS("x:1" + strings.Repeat("0", 16))}, ""},
+		{"bin 64 bit with underscores stays num", "0b" + strings.Repeat("1111_1111_", 7) + "1111_1111", []any{uint64(math.MaxUint64)}, ""},
+		{"bin >64 bits auto bitstr", "0b1" + strings.Repeat("0", 64), []any{mustBS("1" + strings.Repeat("0", 64))}, ""},
+		{"bin >64 leading zeros auto bitstr", "0b" + strings.Repeat("0", 65) + "1", []any{mustBS(strings.Repeat("0", 65) + "1")}, ""},
+		{"hex 64 bit with underscores stays num", "0xffff_ffff_ffff_ffff", []any{uint64(math.MaxUint64)}, ""},
+		{"hex >64 bits auto bitstr", "0x1" + strings.Repeat("0", 16), []any{mustBS("0x1" + strings.Repeat("0", 16))}, ""},
 		{"dec uint64 max stays num", "18446744073709551615", []any{uint64(math.MaxUint64)}, ""},
-		{"dec >64 bits auto bitstr", "18446744073709551616", []any{mustBS("b:1" + strings.Repeat("0", 64))}, ""},
+		{"dec >64 bits auto bitstr", "18446744073709551616", []any{mustBS("1" + strings.Repeat("0", 64))}, ""},
 
 		// Equality
-		{"eq same", "b:00101 b:00101 ==", []any{uint64(1)}, ""},
-		{"eq diff len", "b:01 b:1 ==", []any{uint64(0)}, ""},
-		{"ne diff len", "b:01 b:1 !=", []any{uint64(1)}, ""},
+		{"eq same", "0b00101:5 0b00101:5 ==", []any{uint64(1)}, ""},
+		{"eq diff len", "0b01:2 0b1:1 ==", []any{uint64(0)}, ""},
+		{"ne diff len", "0b01:2 0b1:1 !=", []any{uint64(1)}, ""},
 
 		// Bitwise & implicit left-zero padding
-		{"not", "b:00101 ~", []any{mustBS("b:11010")}, ""},
-		{"and mixed width", "b:1010 b:11 &", []any{mustBS("b:0010")}, ""},
-		{"or mixed width", "b:1010 b:11 |", []any{mustBS("b:1011")}, ""},
-		{"xor mixed width", "b:1010 b:11 ^", []any{mustBS("b:1001")}, ""},
-		{"shl", "b:1011 1 <<", []any{mustBS("b:0110")}, ""},
-		{"shr", "b:1011 1 >>", []any{mustBS("b:0101")}, ""},
+		{"not", "0b00101:5 ~", []any{mustBS("11010")}, ""},
+		{"and mixed width", "0b1010:4 0b11:2 &", []any{mustBS("0010")}, ""},
+		{"or mixed width", "0b1010:4 0b11:2 |", []any{mustBS("1011")}, ""},
+		{"xor mixed width", "0b1010:4 0b11:2 ^", []any{mustBS("1001")}, ""},
+		{"shl", "0b1011:4 1 <<", []any{mustBS("0110")}, ""},
+		{"shr", "0b1011:4 1 >>", []any{mustBS("0101")}, ""},
 
 		// Structural ops (1-based LSB, hi:len)
-		{"len", "b:00101 len", []any{uint64(5)}, ""},
-		{"concat", "b:1 b:010 ++", []any{mustBS("b:1010")}, ""},
-		{"slice low", "b:11010 3 3 slice", []any{mustBS("b:010")}, ""},
-		{"slice mid", "b:11010 4 3 slice", []any{mustBS("b:101")}, ""},
-		{"slice high", "b:11010 5 2 slice", []any{mustBS("b:11")}, ""},
-		{"at lsb", "b:1010 1 at", []any{uint64(0)}, ""},
-		{"at msb", "b:1010 4 at", []any{uint64(1)}, ""},
+		{"len", "0b00101:5 len", []any{uint64(5)}, ""},
+		{"concat", "0b1:1 0b010:3 ++", []any{mustBS("1010")}, ""},
+		{"slice low", "0b11010:5 3 3 slice", []any{mustBS("010")}, ""},
+		{"slice mid", "0b11010:5 4 3 slice", []any{mustBS("101")}, ""},
+		{"slice high", "0b11010:5 5 2 slice", []any{mustBS("11")}, ""},
+		{"at lsb", "0b1010:4 1 at", []any{uint64(0)}, ""},
+		{"at msb", "0b1010:4 4 at", []any{uint64(1)}, ""},
 		{"at num", "5 3 at", []any{uint64(1)}, ""},
-		{"zext grow", "b:101 6 zext", []any{mustBS("b:000101")}, ""},
-		{"zext shrink", "b:11010 3 zext", []any{mustBS("b:010")}, ""},
-		{"sext neg", "b:101 8 sext", []any{mustBS("b:11111101")}, ""},
-		{"sext pos", "b:0101 8 sext", []any{mustBS("b:00000101")}, ""},
+		{"zext grow", "0b101:3 6 zext", []any{mustBS("000101")}, ""},
+		{"zext shrink", "0b11010:5 3 zext", []any{mustBS("010")}, ""},
+		{"sext neg", "0b101:3 8 sext", []any{mustBS("11111101")}, ""},
+		{"sext pos", "0b0101:4 8 sext", []any{mustBS("00000101")}, ""},
 
 		// Trailing :N, ::N, :hi:len, :: slice & conversion syntax
-		{"postfix :N on num", "0b10110:3", []any{mustBS("b:110")}, ""},
-		{"postfix :N zero pad on num", "0b101:5", []any{mustBS("b:00101")}, ""},
-		{"postfix :N zero pad on bitstr", "b:1001:10", []any{mustBS("b:0000001001")}, ""},
-		{"postfix :N space eq on bitstr", "b:1001 :10", []any{mustBS("b:0000001001")}, ""},
-		{"postfix :N truncate on bitstr", "b:1001:2", []any{mustBS("b:01")}, ""},
-		{"postfix :hi:len directly on bitstr", "b:1001:4:2", []any{mustBS("b:10")}, ""},
-		{"postfix ::N on num", "0xdeadbeef u32 ::16", []any{mustBS("x:dead")}, ""},
-		{"postfix ::N on f32", "1.5 f32 ::9", []any{mustBS("b:001111111")}, ""},
-		{"postfix ::N on bitstr no space", "b:11010::2", []any{mustBS("b:11")}, ""},
-		{"postfix ::N on var", "b:11010 :=x $x::3", []any{mustBS("b:110")}, ""},
-		{"postfix :: space N is bstr then push", "5 u8 :: 3", []any{mustBS("b:00000101"), uint64(3)}, ""},
-		{"postfix :hi:len on hex", "0xdeadbeef:16:8", []any{mustBS("x:be")}, ""},
-		{"postfix :hi:len on f32", "1.5 f32 :31:8", []any{mustBS("b:01111111")}, ""},
-		{"postfix :hi:len on var", "b:11010 :=x $x:4:3", []any{mustBS("b:101")}, ""},
-		{"postfix :hi:len pad past msb", "b:101:5:4", []any{mustBS("b:0010")}, ""},
-		{"postfix :N:N pad", "b:101:5:5", []any{mustBS("b:00101")}, ""},
-		{"slice pad past msb", "b:101 4 2 slice", []any{mustBS("b:01")}, ""},
-		{"slice pad all zero", "b:101 8 2 slice", []any{mustBS("b:00")}, ""},
-		{"postfix :: on u8", "5 u8 ::", []any{mustBS("b:00000101")}, ""},
-		{"postfix :: on f32", "2.0 f32 ::", []any{mustBS("x:40000000")}, ""},
+		{"postfix :N on num", "0b10110:3", []any{mustBS("110")}, ""},
+		{"postfix :N zero pad on num", "0b101:5", []any{mustBS("00101")}, ""},
+		{"postfix :N zero pad on bitstr", "0b1001:4 :10", []any{mustBS("0000001001")}, ""},
+		{"postfix :N zero pad on bitstr var", "0b1001:4 :=x x:10", []any{mustBS("0000001001")}, ""},
+		{"postfix :N truncate on bitstr", "0b1001:4 :2", []any{mustBS("01")}, ""},
+		{"postfix :hi:len on bitstr", "0b1001:4 :4:2", []any{mustBS("10")}, ""},
+		{"postfix ::N on num", "0xdeadbeef u32 ::16", []any{mustBS("0xdead")}, ""},
+		{"postfix ::N on f32", "1.5 f32 ::9", []any{mustBS("001111111")}, ""},
+		{"postfix ::N on bitstr no space", "0b11010:5::2", []any{mustBS("11")}, ""},
+		{"postfix ::N on var", "0b11010:5 :=x x::3", []any{mustBS("110")}, ""},
+		{"postfix :: space N is bstr then push", "5 u8 :: 3", []any{mustBS("00000101"), uint64(3)}, ""},
+		{"postfix :hi:len on hex", "0xdeadbeef:16:8", []any{mustBS("0xbe")}, ""},
+		{"postfix :hi:len on f32", "1.5 f32 :31:8", []any{mustBS("01111111")}, ""},
+		{"postfix :hi:len on var", "0b11010:5 :=x x:4:3", []any{mustBS("101")}, ""},
+		{"postfix :hi:len pad past msb", "0b101:3 :5:4", []any{mustBS("0010")}, ""},
+		{"postfix :N:N pad", "0b101:3 :5:5", []any{mustBS("00101")}, ""},
+		{"slice pad past msb", "0b101:3 4 2 slice", []any{mustBS("01")}, ""},
+		{"slice pad all zero", "0b101:3 8 2 slice", []any{mustBS("00")}, ""},
+		{"postfix :: on u8", "5 u8 ::", []any{mustBS("00000101")}, ""},
+		{"postfix :: on f32", "2.0 f32 ::", []any{mustBS("0x40000000")}, ""},
 
 		// Conversions to/from Num
-		{"untyped zero bstr", "0 ::", []any{mustBS("b:0")}, ""},
-		{"untyped num bstr", "5 ::", []any{mustBS("b:101")}, ""},
-		{"typed num bstr preserves width", "5 u64 ::", []any{mustBS("b:" + strings.Repeat("0", 61) + "101")}, ""},
-		{"u8 bstr", "5 u8 bstr", []any{mustBS("b:00000101")}, ""},
-		{"f32 bstr", "2.0 f32 bstr", []any{mustBS("x:40000000")}, ""},
-		{"to u8", "b:00001111 u8", []any{uint8(15)}, ""},
-		{"to i8 sign ext", "b:1111 i8", []any{int8(-1)}, ""},
-		{"to i64 sign ext", "b:1111 i64", []any{int64(-1)}, ""},
-		{"to f32", "x:40000000 fbits", []any{float32(2.0)}, ""},
-		{"to f64", "x:3ff0000000000000 fbits", []any{float64(1.0)}, ""},
+		{"untyped zero bstr", "0 ::", []any{mustBS("0")}, ""},
+		{"untyped num bstr", "5 ::", []any{mustBS("101")}, ""},
+		{"typed num bstr preserves width", "5 u64 ::", []any{mustBS(strings.Repeat("0", 61) + "101")}, ""},
+		{"u8 bstr", "5 u8 bstr", []any{mustBS("00000101")}, ""},
+		{"f32 bstr", "2.0 f32 bstr", []any{mustBS("0x40000000")}, ""},
+		{"to u8", "0b00001111:8 u8", []any{uint8(15)}, ""},
+		{"to i8 sign ext", "0b1111:4 i8", []any{int8(-1)}, ""},
+		{"to i64 sign ext", "0b1111:4 i64", []any{int64(-1)}, ""},
+		{"to f32", "0x40000000:32 fbits", []any{float32(2.0)}, ""},
+		{"to f64", "0x3ff0000000000000:64 fbits", []any{float64(1.0)}, ""},
 
 		// Arithmetic & Comparisons
-		{"add same width", "b:0001 b:0010 +", []any{mustBS("b:0011")}, ""},
-		{"add carry grows width", "b:1111 b:0001 +", []any{mustBS("b:10000")}, ""},
-		{"sub no borrow", "b:1010 b:0011 -", []any{mustBS("b:0111")}, ""},
-		{"sub borrow wraps", "b:0000 b:0001 -", []any{mustBS("b:1111")}, ""},
-		{"mul grows width", "b:1111 b:1111 *", []any{mustBS("b:11100001")}, ""},
-		{"mul keeps input width", "b:0010 b:0011 *", []any{mustBS("b:0110")}, ""},
-		{"div", "b:1111 b:010 /", []any{mustBS("b:0111")}, ""},
-		{"exp grows width", "b:10 b:100 **", []any{mustBS("b:10000")}, ""},
-		{"exp neg num", "b:101 -1 **", []any{mustBS("b:000")}, ""},
-		{"negate", "b:0001 !", []any{mustBS("b:1111")}, ""},
-		{"negate zero", "b:0000 !", []any{mustBS("b:0000")}, ""},
-		{"succ keeps width", "b:0001 succ", []any{mustBS("b:0010")}, ""},
-		{"succ grows width", "b:1111 succ", []any{mustBS("b:10000")}, ""},
-		{"pred", "b:0010 pred", []any{mustBS("b:0001")}, ""},
-		{"pred wraps", "b:0000 pred", []any{mustBS("b:1111")}, ""},
-		{"ulp", "b:0101 ulp", []any{mustBS("b:0001")}, ""},
-		{"mixed add untyped", "b:101 1 +", []any{mustBS("b:110")}, ""},
-		{"mixed add untyped reversed", "1 b:1111 +", []any{mustBS("b:10000")}, ""},
-		{"mixed add overflow uint64", "18446744073709551616 1 +", []any{mustBS("b:1" + strings.Repeat("0", 63) + "1")}, ""},
-		{"mixed add typed u8", "b:101 1 u8 +", []any{mustBS("b:00000110")}, ""},
-		{"mixed bitwise untyped", "b:101 1 &", []any{mustBS("b:001")}, ""},
-		{"cmp lt", "b:0010 b:11 <", []any{uint64(1)}, ""},
-		{"cmp mixed", "b:101 6 <", []any{uint64(1)}, ""},
-		{"cmp mixed eq same min width", "b:101 5 ==", []any{uint64(1)}, ""},
-		{"cmp mixed eq diff width", "b:0101 5 ==", []any{uint64(0)}, ""},
-		{"cmp mixed le", "b:0101 5 <=", []any{uint64(1)}, ""},
-		{"cmp mixed gt", "10 b:0101 >", []any{uint64(1)}, ""},
-		{"cmp mixed ge", "b:0101 5 >=", []any{uint64(1)}, ""},
-		{"cond on bitstr zero", "b:000 { 42 } @=", []any{uint64(42)}, ""},
-		{"cond on bitstr nonzero", "b:001 { 42 } @!", []any{uint64(42)}, ""},
+		{"add same width", "0b0001:4 0b0010:4 +", []any{mustBS("0011")}, ""},
+		{"add carry grows width", "0b1111:4 0b0001:4 +", []any{mustBS("10000")}, ""},
+		{"sub no borrow", "0b1010:4 0b0011:4 -", []any{mustBS("0111")}, ""},
+		{"sub borrow wraps", "0:4 0b0001:4 -", []any{mustBS("1111")}, ""},
+		{"mul grows width", "0b1111:4 0b1111:4 *", []any{mustBS("11100001")}, ""},
+		{"mul keeps input width", "0b0010:4 0b0011:4 *", []any{mustBS("0110")}, ""},
+		{"div", "0b1111:4 0b010:3 /", []any{mustBS("0111")}, ""},
+		{"exp grows width", "0b10:2 0b100:3 **", []any{mustBS("10000")}, ""},
+		{"exp neg num", "0b101:3 -1 **", []any{mustBS("000")}, ""},
+		{"negate", "0b0001:4 !", []any{mustBS("1111")}, ""},
+		{"negate zero", "0:4 !", []any{mustBS("0000")}, ""},
+		{"succ keeps width", "0b0001:4 succ", []any{mustBS("0010")}, ""},
+		{"succ grows width", "0b1111:4 succ", []any{mustBS("10000")}, ""},
+		{"pred", "0b0010:4 pred", []any{mustBS("0001")}, ""},
+		{"pred wraps", "0:4 pred", []any{mustBS("1111")}, ""},
+		{"ulp", "0b0101:4 ulp", []any{mustBS("0001")}, ""},
+		{"mixed add untyped", "0b101:3 1 +", []any{mustBS("110")}, ""},
+		{"mixed add untyped reversed", "1 0b1111:4 +", []any{mustBS("10000")}, ""},
+		{"mixed add overflow uint64", "18446744073709551616 1 +", []any{mustBS("1" + strings.Repeat("0", 63) + "1")}, ""},
+		{"mixed add typed u8", "0b101:3 1 u8 +", []any{mustBS("00000110")}, ""},
+		{"mixed bitwise untyped", "0b101:3 1 &", []any{mustBS("001")}, ""},
+		{"cmp lt", "0b0010:4 0b11:2 <", []any{uint64(1)}, ""},
+		{"cmp mixed", "0b101:3 6 <", []any{uint64(1)}, ""},
+		{"cmp mixed eq same min width", "0b101:3 5 ==", []any{uint64(1)}, ""},
+		{"cmp mixed eq diff width", "0b0101:4 5 ==", []any{uint64(0)}, ""},
+		{"cmp mixed le", "0b0101:4 5 <=", []any{uint64(1)}, ""},
+		{"cmp mixed gt", "10 0b0101:4 >", []any{uint64(1)}, ""},
+		{"cmp mixed ge", "0b0101:4 5 >=", []any{uint64(1)}, ""},
+		{"cond on bitstr zero", "0:3 { 42 } @=", []any{uint64(42)}, ""},
+		{"cond on bitstr nonzero", "0b001:3 { 42 } @!", []any{uint64(42)}, ""},
 
 		// Errors
-		{"div by zero", "b:101 b:000 /", nil, "divide by zero"},
-		{"slice high oob", "b:101 ::4", nil, "out of range"},
-		{"slice len gt hi oob", "b:101 2 3 slice", nil, "out of range"},
-		{"at oob", "b:101 4 at", nil, "out of range"},
-		{"at zero oob", "b:101 0 at", nil, "out of range"},
-		{"fbits bad len", "b:101 fbits", nil, "fbits requires 32 or 64 bits"},
+		{"div by zero", "0b101:3 0:3 /", nil, "divide by zero"},
+		{"slice high oob", "0b101:3 ::4", nil, "out of range"},
+		{"slice len gt hi oob", "0b101:3 2 3 slice", nil, "out of range"},
+		{"at oob", "0b101:3 4 at", nil, "out of range"},
+		{"at zero oob", "0b101:3 0 at", nil, "out of range"},
+		{"fbits bad len", "0b101:3 fbits", nil, "fbits requires 32 or 64 bits"},
 	}
 
 	for _, tc := range testCases {
@@ -639,38 +661,41 @@ func TestStdlibBitString(t *testing.T) {
 		script        string
 		expectedStack []any
 	}{
-		{"hi num", "hi(0xdeadbeef u32 16)", []any{mustBS("x:dead")}},
-		{"hi bitstr", "hi(b:11010 2)", []any{mustBS("b:11")}},
-		{"lo num", "lo(0xdeadbeef u32 16)", []any{mustBS("x:beef")}},
-		{"split", "split(b:11010 3)", []any{mustBS("b:11"), mustBS("b:010")}},
-		{"repeat", "repeat(b:10 4)", []any{mustBS("b:10101010")}},
-		{"bpopcount", "bpopcount(b:101101)", []any{uint64(4)}},
-		{"bclz nonzero", "bclz(b:00101)", []any{uint64(2)}},
-		{"bclz all zero", "bclz(b:0000)", []any{uint64(4)}},
-		{"bctz nonzero", "bctz(b:10100)", []any{uint64(2)}},
-		{"bctz all zero", "bctz(b:0000)", []any{uint64(4)}},
-		{"brotl", "brotl(b:10110 2)", []any{mustBS("b:11010")}},
-		{"brotr", "brotr(b:10110 2)", []any{mustBS("b:10101")}},
-		{"bbitrev", "bbitrev(b:11001)", []any{mustBS("b:10011")}},
-		{"f32parts", "f32parts(-2.0)", []any{mustBS("b:1"), mustBS("b:10000000"), mustBS("b:" + strings.Repeat("0", 23))}},
-		{"f32join", "f32join(b:0 x:80:8 b:0)", []any{float32(2.0)}},
+		{"hi num", "hi(0xdeadbeef u32 16)", []any{mustBS("0xdead")}},
+		{"hi bitstr", "hi(0b11010:5 2)", []any{mustBS("11")}},
+		{"lo num", "lo(0xdeadbeef u32 16)", []any{mustBS("0xbeef")}},
+		{"split", "split(0b11010:5 3)", []any{mustBS("11"), mustBS("010")}},
+		{"repeat", "repeat(0b10:2 4)", []any{mustBS("10101010")}},
+		{"bpopcount", "bpopcount(0b101101:6)", []any{uint64(4)}},
+		{"bclz nonzero", "bclz(0b00101:5)", []any{uint64(2)}},
+		{"bclz all zero", "bclz(0:4)", []any{uint64(4)}},
+		{"bctz nonzero", "bctz(0b10100:5)", []any{uint64(2)}},
+		{"bctz all zero", "bctz(0:4)", []any{uint64(4)}},
+		{"brotl", "brotl(0b10110:5 2)", []any{mustBS("11010")}},
+		{"brotr", "brotr(0b10110:5 2)", []any{mustBS("10101")}},
+		{"bbitrev", "bbitrev(0b11001:5)", []any{mustBS("10011")}},
+		{"f32parts", "f32parts(-2.0)", []any{mustBS("1"), mustBS("10000000"), mustBS(strings.Repeat("0", 23))}},
+		{"f32join", "f32join(0:1 0x80:8 0:1)", []any{float32(2.0)}},
 		{"f64parts and join", "f64parts(1.5) f64join", []any{float64(1.5)}},
-		{"fact bitstr", "fact(d:21)", []any{mustBS("d:51090942171709440000")}},
-		{"gcd bitstr", "gcd(d:100000000000000000000 d:25000000000000000000)", []any{mustBS("d:25000000000000000000")}},
-		{"mod bitstr", "mod(b:1010 3)", []any{mustBS("b:0001")}},
+		{"fact bitstr", "fact(21::)", []any{mustBS("d:51090942171709440000")}},
+		{"gcd bitstr", "gcd(100000000000000000000 25000000000000000000)", []any{mustBS("d:25000000000000000000")}},
+		{"mod bitstr", "mod(0b1010:4 3)", []any{mustBS("0001")}},
 	})
 }
 
 func TestBitStringPrint(t *testing.T) {
-	bs := mustBS("x:0f")
-	if got := bs.Short(); got != "b:00001111 (bitstr[8])" {
+	bs := mustBS("0x0f")
+	if got := bs.Short(); got != "0b00001111:8 (bitstr[8])" {
 		t.Errorf("Short() = %q", got)
 	}
 	out := bs.String()
-	for _, want := range []string{"bitstr[8]", "b:00001111", "x:0f", "popcnt  4", "uint    15"} {
+	for _, want := range []string{"bitstr[8]", "0b00001111:8", "0x0f:8", "popcnt  4", "uint    15"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("String() missing %q:\n%s", want, out)
 		}
+	}
+	if got := mustBS("").Short(); got != "0:0 (bitstr[0])" {
+		t.Errorf("empty Short() = %q", got)
 	}
 }
 
@@ -683,8 +708,8 @@ func TestTokenize(t *testing.T) {
 	}{
 		{
 			name:           "basic with comment",
-			script:         "1 2 + 0x10 // comment\n-3.14",
-			expectedTokens: []any{uint64(1), uint64(2), OpCallVar("+"), uint64(16), float64(-3.14)},
+			script:         "1_000 2 + 0x1_0 // comment\n-3.14",
+			expectedTokens: []any{uint64(1000), uint64(2), OpCallVar("+"), uint64(16), float64(-3.14)},
 		},
 		{
 			name:           "multiline with later comment",
@@ -708,13 +733,13 @@ func TestTokenize(t *testing.T) {
 		},
 		{
 			name:           "variables and symbolic names",
-			script:         ":=x =x $x x $+ :=empty? empty? :=pi// Pi",
-			expectedTokens: []any{OpDeclVar("x"), OpSetVar("x"), OpUseVar("x"), OpCallVar("x"), OpUseVar("+"), OpDeclVar("empty?"), OpCallVar("empty?"), OpDeclVar("pi")},
+			script:         ":=x =x $x x d:3 $+ :=empty? empty? :=pi// Pi",
+			expectedTokens: []any{OpDeclVar("x"), OpSetVar("x"), OpUseVar("x"), OpCallVar("x"), OpCallVar("d"), uint64(3), OpZext, OpUseVar("+"), OpDeclVar("empty?"), OpCallVar("empty?"), OpDeclVar("pi")},
 		},
 		{
 			name:           "bitstring tokens",
-			script:         "b:01 x:0f:5 d:5:4 :4 ::4 :8:4 :: 4 :: ++ len slice at zext sext bstr",
-			expectedTokens: []any{mustBS("b:01"), mustBS("x:0f"), uint64(5), OpZext, mustBS("d:5"), uint64(4), OpZext, uint64(4), OpZext, uint64(4), OpSliceHigh, uint64(8), uint64(4), OpSlice, OpBitStr, uint64(4), OpBitStr, OpCallVar("++"), OpCallVar("len"), OpCallVar("slice"), OpCallVar("at"), OpCallVar("zext"), OpCallVar("sext"), OpCallVar("bstr")},
+			script:         "0b01:2 0x0f:5 :4 ::4 :8:4 :: 4 :: ++ len slice at zext sext bstr",
+			expectedTokens: []any{uint64(1), uint64(2), OpZext, uint64(15), uint64(5), OpZext, uint64(4), OpZext, uint64(4), OpSliceHigh, uint64(8), uint64(4), OpSlice, OpBitStr, uint64(4), OpBitStr, OpCallVar("++"), OpCallVar("len"), OpCallVar("slice"), OpCallVar("at"), OpCallVar("zext"), OpCallVar("sext"), OpCallVar("bstr")},
 		},
 		{
 			name:           "stack depth var with comment",
@@ -732,24 +757,9 @@ func TestTokenize(t *testing.T) {
 			expectedErr: `syntax error at "0b123123"`,
 		},
 		{
-			name:        "invalid bin bitstr digits require whitespace",
-			script:      "b:12312312",
-			expectedErr: `syntax error at "b:12312312"`,
-		},
-		{
 			name:        "invalid hex literal suffix",
 			script:      "0x1g",
 			expectedErr: `syntax error at "0x1g"`,
-		},
-		{
-			name:        "invalid hex bitstr suffix",
-			script:      "x:0fz",
-			expectedErr: `syntax error at "x:0fz"`,
-		},
-		{
-			name:        "invalid dec bitstr suffix",
-			script:      "d:12a",
-			expectedErr: `syntax error at "d:12a"`,
 		},
 		{
 			name:        "invalid dec suffix",
@@ -910,4 +920,39 @@ func TestLoadRcFile(t *testing.T) {
 			t.Fatalf("expected $answer = 42, got %#v", vars["answer"])
 		}
 	})
+}
+
+func TestFDec(t *testing.T) {
+	testCases := []struct {
+		name          string
+		script        string
+		expectedStack []any
+		expectedErr   string
+	}{
+		{"0.1", "0.1 fdec", []any{int64(1), int64(-1), uint64(1)}, ""},
+		{"-12.5", "-12.5 fdec", []any{int64(-1), int64(-1), uint64(125)}, ""},
+		{"1000.0", "1000.0 fdec", []any{int64(1), int64(3), uint64(1)}, ""},
+		{"+0.0", "0.0 fdec", []any{int64(1), int64(0), uint64(0)}, ""},
+		{"-0.0", "-0.0 fdec", []any{int64(-1), int64(0), uint64(0)}, ""},
+		{"f32 0.3 shortest", "0.3 f32 fdec", []any{int64(1), int64(-1), uint64(3)}, ""},
+		{"f32 widened to f64", "0.3 f32 f64 fdec", []any{int64(1), int64(-17), uint64(30000001192092896)}, ""},
+		{"f64 min subnorm", "0x0000000000000001 fbits fdec", []any{int64(1), int64(-324), uint64(5)}, ""},
+		{"-f64 max", "0xffefffffffffffff fbits fdec", []any{int64(-1), int64(292), uint64(17976931348623157)}, ""},
+		{"int promotes to f64", "5 fdec", []any{int64(1), int64(0), uint64(5)}, ""},
+		{"+inf error", "1.0 0.0 / fdec", nil, "finite float"},
+		{"-inf error", "-1.0 0.0 / fdec", nil, "finite float"},
+		{"nan error", "0.0 0.0 / fdec", nil, "finite float"},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			var stack Stack
+			vars := make(map[string]any)
+			if err := loadStdlib(&stack, vars); err != nil {
+				t.Fatalf("loadStdlib failed: %v", err)
+			}
+			_, err := run(&stack, vars, stringInput(tc.script))
+			assertRunResult(t, &stack, err, tc.expectedStack, tc.expectedErr)
+		})
+	}
 }

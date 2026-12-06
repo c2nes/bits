@@ -19,12 +19,9 @@ import (
 	"golang.org/x/term"
 )
 
-var reHexBitStr = regexp.MustCompile(`(?i)^x:[0-9a-f_]*`)
-var reBinBitStr = regexp.MustCompile(`(?i)^b:[01_]*`)
-var reDecBitStr = regexp.MustCompile(`(?i)^d:[0-9_]*`)
-var reDecNumber = regexp.MustCompile(`(?i)^[+-]?(\d+(\.\d*)?|\.\d+?)(e[+-]?\d+)?`)
-var reHexNumber = regexp.MustCompile(`(?i)^[+-]?0x[0-9a-f]+(\.[0-9a-f]*)?(p[+-]?\d+)?`)
-var reBinNumber = regexp.MustCompile(`(?i)^[+-]?0b[01]+(\.[01]*)?(p[+-]?\d+)?`)
+var reDecNumber = regexp.MustCompile(`(?i)^[+-]?(\d[\d_]*(\.[\d_]*)?|\.\d[\d_]*)(e[+-]?\d[\d_]*)?`)
+var reHexNumber = regexp.MustCompile(`(?i)^[+-]?0x[0-9a-f][0-9a-f_]*(\.[0-9a-f_]*)?(p[+-]?\d[\d_]*)?`)
+var reBinNumber = regexp.MustCompile(`(?i)^[+-]?0b[01][01_]*(\.[01_]*)?(p[+-]?\d[\d_]*)?`)
 var reComment = regexp.MustCompile(`^(#|//)[^\n]*`)
 
 var reSliceHigh = regexp.MustCompile(`^::\d+`)
@@ -79,6 +76,7 @@ const (
 	OpSucc
 	OpPred
 	OpUlp
+	OpFDec
 	OpDump
 	OpPrint
 	OpList
@@ -176,6 +174,7 @@ var stdlibFastBuiltins = map[string]any{
 	"bpopcount": OpBPopCount,
 	"bclz":      OpBClz,
 	"bctz":      OpBCtz,
+	"fdec":      OpFDec,
 }
 
 var builtinScope = &Scope{vars: coreBuiltins}
@@ -204,6 +203,7 @@ func (op Op) String() string {
 }
 
 func parseDec(s string) (any, error) {
+	s = strings.ReplaceAll(s, "_", "")
 	float := strings.ContainsAny(s, ".eE")
 	if float {
 		return strconv.ParseFloat(s, 64)
@@ -214,12 +214,13 @@ func parseDec(s string) (any, error) {
 	}
 	v, err := strconv.ParseUint(s, 10, 64)
 	if errors.Is(err, strconv.ErrRange) {
-		return parseBitString("d:"+strings.TrimPrefix(s, "+"), 10, 0)
+		return parseBitString(strings.TrimPrefix(s, "+"), 10, 0)
 	}
 	return v, err
 }
 
 func parseHex(s string) (any, error) {
+	s = strings.ReplaceAll(s, "_", "")
 	neg := strings.HasPrefix(s, "-")
 	float := strings.ContainsAny(s, ".pP")
 
@@ -229,7 +230,7 @@ func parseHex(s string) (any, error) {
 		}
 		digits := strings.TrimPrefix(s, "+")[2:]
 		if len(digits) > 16 {
-			return parseBitString("x:"+digits, 16, 4)
+			return parseBitString(digits, 16, 4)
 		}
 		return strconv.ParseUint(s, 0, 64)
 	}
@@ -274,6 +275,7 @@ func parseHex(s string) (any, error) {
 }
 
 func parseBin(s string) (any, error) {
+	s = strings.ReplaceAll(s, "_", "")
 	neg := strings.HasPrefix(s, "-")
 	float := strings.ContainsAny(s, ".pP")
 
@@ -283,7 +285,7 @@ func parseBin(s string) (any, error) {
 		}
 		digits := strings.TrimPrefix(s, "+")[2:]
 		if len(digits) > 64 {
-			return parseBitString("b:"+digits, 2, 1)
+			return parseBitString(digits, 2, 1)
 		}
 		return strconv.ParseUint(s, 0, 64)
 	}
@@ -374,30 +376,6 @@ func popToken(script string) (any, string, error) {
 	comment := reComment.FindString(script)
 	if comment != "" {
 		return "", script[len(comment):], nil
-	}
-
-	if bs := reHexBitStr.FindString(script); bs != "" {
-		if !hasTokenBoundary(script, len(bs)) {
-			return syntaxError(script)
-		}
-		val, err := parseBitString(bs, 16, 4)
-		return val, script[len(bs):], err
-	}
-
-	if bs := reBinBitStr.FindString(script); bs != "" {
-		if !hasTokenBoundary(script, len(bs)) {
-			return syntaxError(script)
-		}
-		val, err := parseBitString(bs, 2, 1)
-		return val, script[len(bs):], err
-	}
-
-	if bs := reDecBitStr.FindString(script); bs != "" {
-		if !hasTokenBoundary(script, len(bs)) {
-			return syntaxError(script)
-		}
-		val, err := parseBitString(bs, 10, 0)
-		return val, script[len(bs):], err
 	}
 
 	if num := reHexNumber.FindString(script); num != "" {
@@ -932,6 +910,11 @@ func runOp(v Op, stack *Stack, callStack *CallStack, callTargets *[]any) bool {
 		dispatchUnaryOp(stack, "pred", Num.OpPred, BitString.OpPred)
 	case OpUlp:
 		dispatchUnaryOp(stack, "ulp", Num.OpUlp, BitString.OpUlp)
+	case OpFDec:
+		s, e, m := stack.PopNum().OpFDec()
+		stack.Push(s)
+		stack.Push(e)
+		stack.Push(m)
 	// Fast stdlib operations
 	case OpPopCount:
 		stack.Push(Num{uint64(bits.OnesCount64(stack.PopNum().OpBits().AsBits())), false})

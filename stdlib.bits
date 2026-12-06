@@ -284,7 +284,7 @@ $bswap64 :=bswap
 // repeat(bs, n): concatenate n copies of bitstring bs
 {
   :=n :=bs
-  b:
+  0:0
   do_n(n { bs ++ })
 }:=repeat
 
@@ -347,7 +347,7 @@ $bswap64 :=bswap
 // bbitrev(bs): reverse all bits in bitstring bs
 {
   :=bs
-  b:
+  0:0
   1 :=i
   do_n(bs len {
     bs i 1 slice ++
@@ -382,3 +382,115 @@ $bswap64 :=bswap
   :=man :=exp :=sign
   sign 1 zext exp 11 zext ++ man 52 zext ++ fbits
 }:=f64join
+
+// fdec(x): decompose finite float into shortest round-trip (sign, exp10, mantissa)
+{
+  :=val
+  0 :=sign_bs 0 :=exp_bs 0 :=man_bs
+  0 i64 :=mbits 0 i64 :=bias 0 :=inf_exp
+  ifelse(val :: len 32 == val ulp 1 != & {
+    val f32parts =man_bs =exp_bs =sign_bs
+    24 i64 =mbits
+    127 i64 =bias
+    0xff =inf_exp
+  } {
+    val f64parts =man_bs =exp_bs =sign_bs
+    53 i64 =mbits
+    1023 i64 =bias
+    0x7ff =inf_exp
+  })
+
+  exp_bs inf_exp == { fdec_requires_finite_float } @!
+  ifelse(sign_bs 0 != { -1 i64 } { 1 i64 }) :=sign_i
+  man_bs u64 :=man_v
+  exp_bs u64 :=exp_v
+
+  ifelse(exp_v 0 == man_v 0 == & {
+    sign_i 0 i64 0 u64
+  } {
+    0:0 :=sig
+    0 i64 :=eb
+    ifelse(exp_v 0 > {
+      0b1:1 man_bs ++ =sig
+      exp_v i64 bias - mbits - 1 i64 + =eb
+    } {
+      man_bs =sig
+      1 i64 bias - mbits - 1 i64 + =eb
+    })
+
+    ifelse(man_v 0 == exp_v 1 > & { 1 i64 } { 0 i64 }) :=unequal
+    ifelse(unequal { 2:2 } { 1:1 }) :=factor
+    0:0 :=mm
+    0:0 :=mp
+    0:0 :=s
+    ifelse(eb 0 i64 >= {
+      2:2 eb u64 ** =mm
+      mm factor * =mp
+      2:2 factor * =s
+    } {
+      1:1 =mm
+      factor =mp
+      2:2 0 i64 eb - 1 i64 + unequal + u64 ** =s
+    })
+    sig mp * 2:2 * :=r
+
+    eb sig len i64 + sig bclz i64 - 1 i64 - 30103 i64 * 100000 i64 / :=k
+    k {
+      10:4 k u64 ** :=p10
+      s p10 * =s
+    } @>
+    k {
+      10:4 0 i64 k - u64 ** :=p10
+      r p10 * =r
+      mp p10 * =mp
+      mm p10 * =mm
+    } @<
+
+    sig 1 at 0 == :=even
+    while({ ifelse(even { r mp + s >= } { r mp + s > }) } {
+      k 1 i64 + =k
+      s 10:4 * =s
+    })
+    while({ ifelse(even { r mp + 10:4 * s < } { r mp + 10:4 * s <= }) } {
+      k 1 i64 - =k
+      r 10:4 * =r
+      mp 10:4 * =mp
+      mm 10:4 * =mm
+    })
+
+    0 u64 :=man
+    1 :=going
+    while({ going } {
+      k 1 i64 - =k
+      r 10:4 * =r
+      mp 10:4 * =mp
+      mm 10:4 * =mm
+      r s / u64 :=q
+      r q s * - =r
+
+      ifelse(even { r mm <= } { r mm < }) :=low
+      ifelse(even { r mp + s >= } { r mp + s > }) :=high
+
+      ifelse(low high | {
+        0 =going
+        q :=digit
+        ifelse(low high & {
+          r 2:2 * :=r2
+          r2 s > { q 1 u64 + =digit } @!
+          r2 s == { q 1 u64 & { q 1 u64 + =digit } @! } @!
+        } {
+          high { q 1 u64 + =digit } @!
+        })
+        man 10 u64 * digit + =man
+      } {
+        man 10 u64 * q + =man
+      })
+    })
+
+    while({ man 0 u64 > mod(man 10 u64) 0 == & } {
+      man 10 u64 / =man
+      k 1 i64 + =k
+    })
+    sign_i k man
+  })
+}:=fdec

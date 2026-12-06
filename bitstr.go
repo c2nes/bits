@@ -32,21 +32,15 @@ func newBitString(bits *big.Int, length int) BitString {
 	return BitString{bits: b, len: length}
 }
 
-func parseBitString(s string, base, bitsPerDigit int) (BitString, error) {
-	// Format: b:<digits>, x:<digits>, or d:<digits>
-	_, digitsStr, ok := strings.Cut(s, ":")
-	if !ok {
-		return BitString{}, fmt.Errorf("invalid bitstring %q", s)
-	}
-
-	clean := strings.ReplaceAll(digitsStr, "_", "")
+func parseBitString(digits string, base, bitsPerDigit int) (BitString, error) {
+	clean := strings.ReplaceAll(digits, "_", "")
 	if clean == "" {
 		return newBitString(big.NewInt(0), 0), nil
 	}
 
 	val, ok := new(big.Int).SetString(clean, base)
 	if !ok {
-		return BitString{}, fmt.Errorf("invalid bitstring %q", s)
+		return BitString{}, fmt.Errorf("invalid bitstring %q", digits)
 	}
 
 	length := max(val.BitLen(), 1)
