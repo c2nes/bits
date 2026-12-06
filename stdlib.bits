@@ -1,344 +1,384 @@
+// --- Aliases & Constants ---
+
+$!             :=neg
+$dup           :=.
+$swap          :=%
+$print         :=p
+$dump          :=d
+$list          :=ls
+$list          :=l
+$@             :=call
+$fbits         :=floatfrombits
+$succ          :=after
+$succ          :=next
+$pred          :=before
+$pred          :=prev
+
+0 u64                    :=u64min
+0 u64 ~                  :=u64max
+0x8000000000000000 i64   :=i64min
+0x7fffffffffffffff i64   :=i64max
+0 u32                    :=u32min
+0xffffffff u32           :=u32max
+0x80000000 i32           :=i32min
+0x7fffffff i32           :=i32max
+0 u16                    :=u16min
+0xffff u16               :=u16max
+0x8000 i16               :=i16min
+0x7fff i16               :=i16max
+0 u8                     :=u8min
+0xff u8                  :=u8max
+0x80 i8                  :=i8min
+0x7f i8                  :=i8max
+0x0010000000000000 u64 fbits :=f64minnorm
+0x0000000000000001 u64 fbits :=f64minsubnorm
+0xffefffffffffffff u64 fbits :=f64min
+0x7fefffffffffffff u64 fbits :=f64max
+0x00800000 u32 fbits         :=f32minnorm
+0x00000001 u32 fbits         :=f32minsubnorm
+0xff7fffff u32 fbits         :=f32min
+0x7f7fffff u32 fbits         :=f32max
 
 // --- Control flow ---
 
-// while($cond, $block): execute `block` repeatedly while `cond` is non-zero
+// while(cond, block): execute `block` repeatedly while `cond` is non-zero
 {
   :=block :=cond
   {
     $_ :=continue
-    @cond {
-      @block
-      @continue
+    cond {
+      block
+      continue
     } @!
   } @
 }:=while
 
-// do_n($n, $block): execute `block` `n` times
+// do_n(n, block): execute `block` `n` times
 {
   :=block :=n
-  @while({ $n 0 > } { @block $n 1 - =n })
+  while({ n 0 > } { block n 1 - =n })
 }:=do_n
 
-// ifelse($cond, $then, $else): execute `then` if `cond` != 0, otherwise `else`
+// ifelse(cond, then, else): execute `then` if `cond` != 0, otherwise `else`
 {
   :=else :=then :=cond
-  $cond { @then } @!
-  $cond { @else } @=
+  cond { then } @!
+  cond { else } @=
 }:=ifelse
 
 // --- Stack manipulation ---
 
-// over($a, $b): duplicate the second item on the stack onto the top
+// over(a, b): duplicate the second item on the stack onto the top
 {
   :=b :=a
-  $a $b $a
+  a b a
 }:=over
 
-// rot($a, $b, $c): rotate the top three stack items left (a b c -> b c a)
+// rot(a, b, c): rotate the top three stack items left (a b c -> b c a)
 {
   :=c :=b :=a
-  $b $c $a
+  b c a
 }:=rot
 
-// nip($a, $b): drop the second item on the stack
+// nip(a, b): drop the second item on the stack
 {
   swap drop
 }:=nip
 
-// tuck($a, $b): copy the top item below the second item (a b -> b a b)
+// tuck(a, b): copy the top item below the second item (a b -> b a b)
 {
-  swap @over
+  swap over
 }:=tuck
 
 // clear(): drop all values from the stack
 {
-  @do_n($# { drop })
+  do_n($# { drop })
 }:=clear
 
 // --- Stack aggregates ---
 
-// reduce($init, $op): fold all values on the stack using `op` (`init` if empty)
+// reduce(init, op): fold all values on the stack using `op` (`init` if empty)
 {
   :=op :=init
-  $# { $init } @=
-  @while({ $# 1 > } { @op })
+  $# { init } @=
+  while({ $# 1 > } { op })
 }:=reduce
 
 // sum(): sum all values in the stack (0 if empty)
 {
-  @reduce(0 { + })
+  reduce(0 $+)
 }:=sum
 
 // prod(): multiply all values in the stack (1 if empty)
 {
-  @reduce(1 { * })
+  reduce(1 $*)
 }:=prod
 
 // avg(): arithmetic mean of all values in the stack (0 if empty)
 {
   $# :=n
-  @sum
-  $n { f64 $n / } @!
+  sum
+  n { f64 n / } @!
 }:=avg
 
 // --- Arithmetic & math ---
 
-// abs($x): absolute value of the top item on the stack
+// abs(x): absolute value of the top item on the stack
 {
-  . { ! } @<
+  dup { ! } @<
 }:=abs
 
-// cmp($a, $b): -1 if a < b, 0 if a == b, 1 if a > b
+// cmp(a, b): -1 if a < b, 0 if a == b, 1 if a > b
 {
   :=b :=a
   0
-  $a $b < { drop -1 } @!
-  $a $b > { drop 1 } @!
+  a b < { drop -1 } @!
+  a b > { drop 1 } @!
 }:=cmp
 
-// min($a, $b): smaller of the top two values on the stack
+// min(a, b): smaller of the top two values on the stack
 {
   :=b :=a
-  $b
-  $a $b < { drop $a } @!
+  b
+  a b < { drop a } @!
 }:=min
 
-// max($a, $b): larger of the top two values on the stack
+// max(a, b): larger of the top two values on the stack
 {
   :=b :=a
-  $b
-  $a $b > { drop $a } @!
+  b
+  a b > { drop a } @!
 }:=max
 
-// mod($a, $b): remainder of integer division a / b
+// mod(a, b): remainder of integer division a / b
 {
   :=b :=a
-  $a $a $b / $b * -
+  a a b / b * -
 }:=mod
 
-// gcd($a, $b): greatest common divisor of two integers
+// gcd(a, b): greatest common divisor of two integers
 {
-  @abs :=b @abs :=a
-  @while({ $b 0 > } { @mod($a $b) $b =a =b })
-  $a
+  abs :=b abs :=a
+  while({ b 0 > } { mod(a b) b =a =b })
+  a
 }:=gcd
 
-// fact($n): factorial of n
+// fact(n): factorial of n
 {
   :=n 1
-  @while({ $n 0 > } { $n * $n 1 - =n })
+  while({ n 0 > } { n * n 1 - =n })
 }:=fact
 
 // --- Bit manipulation ---
 
-// popcount($x): count the number of set bits in the top value on the stack
+// popcount(x): count the number of set bits in the top value on the stack
 {
   bits :=n 0
-  @while({ $n 0 > } { $n 1 & u64 + $n 1 >> =n })
+  while({ n 0 > } { n 1 & u64 + n 1 >> =n })
 }:=popcount
 
-// parity($x): 1 if popcount(x) is odd, 0 if even
+// parity(x): 1 if popcount(x) is odd, 0 if even
 {
-  @popcount 1 &
+  popcount 1 &
 }:=parity
 
-// mask($n): bitmask with the lowest n bits set
+// mask(n): bitmask with the lowest n bits set
 {
   1 swap << 1 -
 }:=mask
 
-// bitlen($x): minimum number of bits required to represent unsigned x
+// bitlen(x): minimum number of bits required to represent unsigned x
 {
   bits u64 :=n 0
-  @while({ $n 0 > } { 1 + $n 1 >> =n })
+  while({ n 0 > } { 1 + n 1 >> =n })
 }:=bitlen
 
-// clz($x): count leading zero bits in 64-bit representation
+// clz(x): count leading zero bits in 64-bit representation
 {
-  64 swap @bitlen -
+  64 swap bitlen -
 }:=clz
 
-// ctz($x): count trailing zero bits (64 for 0)
+// ctz(x): count trailing zero bits (64 for 0)
 {
   bits u64 :=x
-  @ifelse($x { @bitlen($x $x ~ 1 + &) 1 - } { 64 })
+  ifelse(x { bitlen(x x ~ 1 + &) 1 - } { 64 })
 }:=ctz
 
-// rotl($x, $k): rotate 64-bit x left by k bits
+// rotl(x, k): rotate 64-bit x left by k bits
 {
   63 & :=k
   bits u64 :=x
-  $x $k <<
-  $x 64 $k - >>
+  x k <<
+  x 64 k - >>
   |
 }:=rotl
 
-// rotr($x, $k): rotate 64-bit x right by k bits
+// rotr(x, k): rotate 64-bit x right by k bits
 {
   63 & :=k
   bits u64 :=x
-  $x $k >>
-  $x 64 $k - <<
+  x k >>
+  x 64 k - <<
   |
 }:=rotr
 
-// bswap16($x): swap byte order of low 16 bits
+// bswap16(x): swap byte order of low 16 bits
 {
   u16 :=x
-  $x 8 << $x 8 >> |
+  x 8 << x 8 >> |
 }:=bswap16
 
-// bswap32($x): swap byte order of low 32 bits
+// bswap32(x): swap byte order of low 32 bits
 {
   u32 :=x
-  $x 0x00ff00ff u32 & 8 <<
-  $x 0xff00ff00 u32 & 8 >> | =x
-  $x 16 << $x 16 >> |
+  x 0x00ff00ff u32 & 8 <<
+  x 0xff00ff00 u32 & 8 >> | =x
+  x 16 << x 16 >> |
 }:=bswap32
 
-// bswap64($x): swap byte order of 64 bits
+// bswap64(x): swap byte order of 64 bits
 {
   u64 :=x
-  $x 0x00ff00ff00ff00ff & 8 <<
-  $x 0xff00ff00ff00ff00 & 8 >> | =x
-  $x 0x0000ffff0000ffff & 16 <<
-  $x 0xffff0000ffff0000 & 16 >> | =x
-  $x 32 << $x 32 >> |
+  x 0x00ff00ff00ff00ff & 8 <<
+  x 0xff00ff00ff00ff00 & 8 >> | =x
+  x 0x0000ffff0000ffff & 16 <<
+  x 0xffff0000ffff0000 & 16 >> | =x
+  x 32 << x 32 >> |
 }:=bswap64
 
 $bswap64 :=bswap
 
-// bitrev($x): reverse all 64 bits
+// bitrev(x): reverse all 64 bits
 {
   bits u64 :=x
-  $x 0x5555555555555555 & 1 <<
-  $x 0xaaaaaaaaaaaaaaaa & 1 >> | =x
-  $x 0x3333333333333333 & 2 <<
-  $x 0xcccccccccccccccc & 2 >> | =x
-  $x 0x0f0f0f0f0f0f0f0f & 4 <<
-  $x 0xf0f0f0f0f0f0f0f0 & 4 >> | =x
-  @bswap64($x)
+  x 0x5555555555555555 & 1 <<
+  x 0xaaaaaaaaaaaaaaaa & 1 >> | =x
+  x 0x3333333333333333 & 2 <<
+  x 0xcccccccccccccccc & 2 >> | =x
+  x 0x0f0f0f0f0f0f0f0f & 4 <<
+  x 0xf0f0f0f0f0f0f0f0 & 4 >> | =x
+  bswap64(x)
 }:=bitrev
 
 // --- Bitstrings ---
 
-// hi($x, $n): extract the top (most significant) n bits of x
+// hi(x, n): extract the top (most significant) n bits of x
 {
   :=n bstr :=bs
-  $bs $bs len $n slice
+  bs bs len n slice
 }:=hi
 
-// lo($x, $n): extract the bottom (least significant) n bits of x
+// lo(x, n): extract the bottom (least significant) n bits of x
 {
   :=n bstr :=bs
-  $bs $n $n slice
+  bs n n slice
 }:=lo
 
-// split($bs, $k): split bitstring into upper bits and low k bits
+// split(bs, k): split bitstring into upper bits and low k bits
 {
   :=k bstr :=bs
-  @hi($bs $bs len $k -)
-  @lo($bs $k)
+  hi(bs bs len k -)
+  lo(bs k)
 }:=split
 
-// repeat($bs, $n): concatenate n copies of bitstring bs
+// repeat(bs, n): concatenate n copies of bitstring bs
 {
   :=n :=bs
   b:
-  @do_n($n { $bs ++ })
+  do_n(n { bs ++ })
 }:=repeat
 
-// bpopcount($bs): count the number of set bits in bitstring bs
+// bpopcount(bs): count the number of set bits in bitstring bs
 {
   :=bs
   0 :=c
   1 :=i
-  @do_n($bs len {
-    $c $bs $i at + =c
-    $i 1 + =i
+  do_n(bs len {
+    c bs i at + =c
+    i 1 + =i
   })
-  $c
+  c
 }:=bpopcount
 
-// bclz($bs): count leading zero bits in bitstring bs
+// bclz(bs): count leading zero bits in bitstring bs
 {
   :=bs
-  $bs len :=w
+  bs len :=w
   0 :=i
-  @while({ @ifelse($i $w < { $bs $w $i - at 0 == } { 0 }) } { $i 1 + =i })
-  $i
+  while({ ifelse(i w < { bs w i - at 0 == } { 0 }) } { i 1 + =i })
+  i
 }:=bclz
 
-// bctz($bs): count trailing zero bits in bitstring bs
+// bctz(bs): count trailing zero bits in bitstring bs
 {
   :=bs
-  $bs len :=w
+  bs len :=w
   0 :=i
-  @while({ @ifelse($i $w < { $bs $i 1 + at 0 == } { 0 }) } { $i 1 + =i })
-  $i
+  while({ ifelse(i w < { bs i 1 + at 0 == } { 0 }) } { i 1 + =i })
+  i
 }:=bctz
 
-// brotl($bs, $k): rotate bitstring bs left by k bits
+// brotl(bs, k): rotate bitstring bs left by k bits
 {
   :=k :=bs
-  $bs len :=w
-  @ifelse($w {
-    @mod($k $w) =k
-    $k { $k $w + =k } @<
-    @lo($bs $w $k -) @hi($bs $k) ++
+  bs len :=w
+  ifelse(w {
+    mod(k w) =k
+    k { k w + =k } @<
+    lo(bs w k -) hi(bs k) ++
   } {
-    $bs
+    bs
   })
 }:=brotl
 
-// brotr($bs, $k): rotate bitstring bs right by k bits
+// brotr(bs, k): rotate bitstring bs right by k bits
 {
   :=k :=bs
-  $bs len :=w
-  @ifelse($w {
-    @mod($k $w) =k
-    $k { $k $w + =k } @<
-    @brotl($bs $w $k -)
+  bs len :=w
+  ifelse(w {
+    mod(k w) =k
+    k { k w + =k } @<
+    brotl(bs w k -)
   } {
-    $bs
+    bs
   })
 }:=brotr
 
-// bbitrev($bs): reverse all bits in bitstring bs
+// bbitrev(bs): reverse all bits in bitstring bs
 {
   :=bs
   b:
   1 :=i
-  @do_n($bs len {
-    $bs $i 1 slice ++
-    $i 1 + =i
+  do_n(bs len {
+    bs i 1 slice ++
+    i 1 + =i
   })
 }:=bbitrev
 
-// f32parts($x): split 32-bit float into sign, exponent, and mantissa bitstrings
+// f32parts(f): split 32-bit float into sign, exponent, and mantissa bitstrings
 {
-  f32 :=x
-  $x:32:1
-  $x:31:8
-  $x:23
+  f32 :=f
+  f:32:1
+  f:31:8
+  f:23
 }:=f32parts
 
-// f32join($sign, $exp, $man): assemble sign, exponent, and mantissa bitstrings into float32
+// f32join(sign, exp, man): assemble sign, exponent, and mantissa bitstrings into float32
 {
   :=man :=exp :=sign
-  $sign 1 zext $exp 8 zext ++ $man 23 zext ++ fbits
+  sign 1 zext exp 8 zext ++ man 23 zext ++ fbits
 }:=f32join
 
-// f64parts($x): split 64-bit float into sign, exponent, and mantissa bitstrings
+// f64parts(f): split 64-bit float into sign, exponent, and mantissa bitstrings
 {
-  f64 :=x
-  $x:64:1
-  $x:63:11
-  $x:52
+  f64 :=f
+  f:64:1
+  f:63:11
+  f:52
 }:=f64parts
 
-// f64join($sign, $exp, $man): assemble sign, exponent, and mantissa bitstrings into float64
+// f64join(sign, exp, man): assemble sign, exponent, and mantissa bitstrings into float64
 {
   :=man :=exp :=sign
-  $sign 1 zext $exp 11 zext ++ $man 52 zext ++ fbits
+  sign 1 zext exp 11 zext ++ man 52 zext ++ fbits
 }:=f64join

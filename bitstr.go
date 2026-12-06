@@ -57,7 +57,12 @@ func parseBitString(s string, base, bitsPerDigit int) (BitString, error) {
 }
 
 func (n Num) OpBitStr() BitString {
-	return newBitString(new(big.Int).SetUint64(n.AsBits()), n.Bits())
+	bits := new(big.Int).SetUint64(n.AsBits())
+	width := n.Bits()
+	if !n.typed && !n.CanFloat() {
+		width = max(bits.BitLen(), 1)
+	}
+	return newBitString(bits, width)
 }
 
 func (b BitString) Len() int {
@@ -66,6 +71,66 @@ func (b BitString) Len() int {
 
 func (b BitString) Equals(o BitString) bool {
 	return b.len == o.len && b.bits.Cmp(o.bits) == 0
+}
+
+func (b BitString) OpEq(o BitString) Num { return boolNum(b.Equals(o)) }
+func (b BitString) OpNe(o BitString) Num { return boolNum(!b.Equals(o)) }
+func (b BitString) OpLt(o BitString) Num { return boolNum(b.bits.Cmp(o.bits) < 0) }
+func (b BitString) OpLe(o BitString) Num { return boolNum(b.bits.Cmp(o.bits) <= 0) }
+func (b BitString) OpGt(o BitString) Num { return boolNum(b.bits.Cmp(o.bits) > 0) }
+func (b BitString) OpGe(o BitString) Num { return boolNum(b.bits.Cmp(o.bits) >= 0) }
+
+func (b BitString) OpAdd(o BitString) BitString {
+	res := new(big.Int).Add(b.bits, o.bits)
+	return newBitString(res, max(b.len, o.len, res.BitLen()))
+}
+
+func (b BitString) OpSub(o BitString) BitString {
+	res := new(big.Int).Sub(b.bits, o.bits)
+	w := max(b.len, o.len)
+	if res.Sign() >= 0 {
+		w = max(w, res.BitLen())
+	}
+	return newBitString(res, w)
+}
+
+func (b BitString) OpMul(o BitString) BitString {
+	res := new(big.Int).Mul(b.bits, o.bits)
+	return newBitString(res, max(b.len, o.len, res.BitLen()))
+}
+
+func (b BitString) OpDiv(o BitString) BitString {
+	if o.bits.Sign() == 0 {
+		panic("runtime error: integer divide by zero")
+	}
+	res := new(big.Int).Quo(b.bits, o.bits)
+	return newBitString(res, max(b.len, o.len, res.BitLen()))
+}
+
+func (b BitString) OpExp(o BitString) BitString {
+	res := new(big.Int).Exp(b.bits, o.bits, nil)
+	return newBitString(res, max(b.len, o.len, res.BitLen()))
+}
+
+func (b BitString) zeroed() BitString {
+	return newBitString(big.NewInt(0), b.len)
+}
+
+func (b BitString) OpNeg() BitString {
+	return newBitString(new(big.Int).Neg(b.bits), b.len)
+}
+
+func (b BitString) OpSucc() BitString {
+	res := new(big.Int).Add(b.bits, big.NewInt(1))
+	return newBitString(res, max(b.len, res.BitLen()))
+}
+
+func (b BitString) OpPred() BitString {
+	return newBitString(new(big.Int).Sub(b.bits, big.NewInt(1)), b.len)
+}
+
+func (b BitString) OpUlp() BitString {
+	return newBitString(big.NewInt(1), max(b.len, 1))
 }
 
 func (b BitString) OpNot() BitString {

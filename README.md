@@ -149,6 +149,7 @@ d:42:8            // 8-bit decimal bit string (b:00101010)
 ```
 
 - Bitwise `&`, `|`, `^` and slicing (`:N`, `:hi:len` / `slice`) implicitly zero-pad above the MSB when widening (`:hi:len` requires `len <= hi`, while `::N` requires `N <= len(x)`).
+- Arithmetic (`+`, `-`, `*`, `/`, `**`, `!`, `succ`, `pred`, `ulp`) and comparisons (`<`, `<=`, `>`, `>=`) work on `bitstr` values and mixed `bitstr`/`Num` operands. Result width is `max(input widths, result.BitLen())` (wrapping negative `-` / `!` / `pred` two's-complement to `max(input widths)`), and untyped non-float numbers convert via `bstr`/`::` at their minimal bit length `max(BitLen(), 1)` while typed numbers keep their explicit width.
 - Non-negative binary (`0b...`), hex (`0x...`), and decimal integer literals overflowing 64 bits automatically become `bitstr[N]` values instead of failing or truncating.
 - `==`, `!=` require both matching width and bits.
 - `~`, `<<`, `>>` preserve the bit string's width.
@@ -156,12 +157,14 @@ d:42:8            // 8-bit decimal bit string (b:00101010)
 
 ## Variables and blocks
 
-- `:=name` pops the top of the stack and declares (or redeclares) `name` in the current lexical scope (`name` matches `[0-9A-Za-z_]+`).
+Builtins and user definitions share the same lexical namespace. Identifiers may contain letters, digits, underscores, and operator symbols (excluding whitespace, `{ } ( ) : $ # " ' , ;`, and `//`, and may not start with `0`–`9` or `=` except `==`...):
+
+- `:=name` pops the top of the stack and declares (or redeclares) `name` in the current lexical scope.
 - `=name` pops the top of the stack and updates an existing `name` in the nearest enclosing lexical scope (errors if undeclared).
-- `$name` pushes the value of `name`, searching the lexical scope chain outward.
-- `@name` is shorthand for `$name @` (pushes and executes a block variable).
-- `@(args)` and `@name(args)` pop/look up the block, evaluate `args` left-to-right onto the stack, and execute the block (equivalent to `args { ... } @` / `args @name`).
-- `{ ... }` defines a block closure capturing its enclosing lexical scope without executing it yet. Tail calls (`@`, `)`, `@=`, `@!`, `@<`, `@>` as the last token in a block) reuse the current call frame.
+- `name` invokes `name` if it is a block or builtin, or pushes its value onto the stack if it is a number or bit string.
+- `$name` pushes the value of `name` directly onto the stack without invoking it (Lisp-style quoting for blocks and builtins, e.g. `$+` or `$dup`).
+- `@(args)` and `name(args)` pop/look up the callable, evaluate `args` left-to-right onto the stack, and invoke it (equivalent to `args { ... } @` / `args name`).
+- `{ ... }` defines a block closure capturing its enclosing lexical scope without executing it yet. Tail calls (`@`, `)`, `@=`, `@!`, `@<`, `@>`, or tail `name`) reuse the current call frame.
 
 ### Builtin variables
 
@@ -171,6 +174,8 @@ d:42:8            // 8-bit decimal bit string (b:00101010)
 | `$_`     | `$this` | The currently executing block (for anonymous recursion). |
 
 ## Constants
+
+Defined in [stdlib.bits](stdlib.bits):
 
 | Constant        | Value                      |
 | --------------- | -------------------------- |
@@ -217,7 +222,7 @@ d:42:8            // 8-bit decimal bit string (b:00101010)
 | `-`     |                 | Subtraction.                                                          |
 | `+`     |                 | Addition.                                                             |
 | `++`    |                 | Concatenate two bit strings.                                          |
-| `!`     | `neg`           | Negation.                                                             |
+| `!`     | `neg`           | Negation (`neg` defined in `stdlib.bits`).                            |
 | `^`     |                 | Bitwise xor.                                                          |
 | `\|`    |                 | Bitwise or.                                                           |
 | `&`     |                 | Bitwise and.                                                          |
@@ -245,67 +250,67 @@ d:42:8            // 8-bit decimal bit string (b:00101010)
 | `ulp`   |                 | Unit in the last place (`1` for integers).                            |
 | `drop`  |                 | Drop the entry at the top of the stack.                               |
 | `dup`   | `.`             | Duplicate the entry at the top of the stack.                          |
-| `swap`  | `%`, `x`        | Swap the two elements at the top of the stack.                        |
+| `swap`  | `%`             | Swap the two elements at the top of the stack.                        |
 | `print` | `p`             | Concisely print the value at the top of the stack.                    |
 | `dump`  | `d`             | Verbosely print all values in the stack.                              |
 | `list`  | `ls`, `l`       | Concisely print all values in the stack.                              |
 | `{`     |                 | Start a block.                                                        |
 | `}`     |                 | End a block.                                                          |
-| `@`     | `call`          | Pop and execute a block.                                              |
-| `@(...)`|                 | Pop a block, evaluate `...` onto the stack, and execute the block.    |
-| `@=`    |                 | Pop block and number; execute block if number `== 0`.                 |
-| `@!`    |                 | Pop block and number; execute block if number `!= 0`.                 |
-| `@<`    |                 | Pop block and number; execute block if number `< 0`.                  |
-| `@>`    |                 | Pop block and number; execute block if number `> 0`.                  |
+| `@`     | `call`          | Pop and execute a callable (`*Block` or builtin).                     |
+| `@(...)`|                 | Pop a callable, evaluate `...` onto the stack, and invoke it.         |
+| `@=`    |                 | Pop callable and number; execute if number `== 0`.                    |
+| `@!`    |                 | Pop callable and number; execute if number `!= 0`.                    |
+| `@<`    |                 | Pop callable and number; execute if number `< 0`.                     |
+| `@>`    |                 | Pop callable and number; execute if number `> 0`.                     |
 
 ## Standard library (`stdlib.bits`)
 
-[stdlib.bits](stdlib.bits) is embedded into the binary and loaded by default (disable with `-s=false`):
+[stdlib.bits](stdlib.bits) is embedded into the binary and loaded by default (disable with `-s=false`). Some loop-heavy stdlib functions (`popcount`, `bitlen`, `clz`, `ctz`, `bswap*`, `bitrev`, `bpopcount`, `bclz`, `bctz`) are backed by fast Go implementations injected at startup when stdlib is enabled:
 
 | Function    | Stack / Arguments       | Description                                                         |
 | ----------- | ----------------------- | ------------------------------------------------------------------- |
-| `@do_n`     | `n { block } @do_n`         | Execute `block` `n` times.                                      |
-| `@while`    | `{ cond } { block } @while` | Execute `block` repeatedly while `cond` is non-zero.            |
-| `@ifelse`   | `c { t } { e } @ifelse` | Execute `t` if `c != 0`, otherwise execute `e`.                     |
-| `@over`     | `a b @over`             | Duplicate the second item onto the top (`a b a`).                   |
-| `@rot`      | `a b c @rot`            | Rotate the top three items left (`b c a`).                          |
-| `@nip`      | `a b @nip`              | Drop the second item (`b`).                                         |
-| `@tuck`     | `a b @tuck`             | Copy the top item below the second (`b a b`).                       |
-| `@clear`    | `@clear`                | Drop all values from the stack.                                     |
-| `@reduce`   | `init { op } @reduce`   | Fold all values on the stack with `op` (`init` if empty).           |
-| `@sum`      | `@sum`                  | Sum all values on the stack (`0` if empty).                         |
-| `@prod`     | `@prod`                 | Multiply all values on the stack (`1` if empty).                    |
-| `@avg`      | `@avg`                  | Arithmetic mean of all values on the stack (`0` if empty).          |
-| `@abs`      | `x @abs`                | Absolute value of `x`.                                              |
-| `@cmp`      | `a b @cmp`              | `-1` if `a < b`, `0` if `a == b`, `1` if `a > b`.                   |
-| `@min`      | `a b @min`              | Smaller of `a` and `b`.                                             |
-| `@max`      | `a b @max`              | Larger of `a` and `b`.                                              |
-| `@mod`      | `a b @mod`              | Remainder of integer division `a / b`.                              |
-| `@gcd`      | `a b @gcd`              | Greatest common divisor of `a` and `b`.                             |
-| `@fact`     | `n @fact`               | Factorial `n!`.                                                     |
-| `@popcount` | `x @popcount`           | Count set bits in `x`.                                              |
-| `@parity`   | `x @parity`             | `1` if `popcount(x)` is odd, `0` if even.                           |
-| `@mask`     | `n @mask`               | Bitmask with the lowest `n` bits set.                               |
-| `@bitlen`   | `x @bitlen`             | Minimum number of bits to represent unsigned `x`.                   |
-| `@clz`      | `x @clz`                | Count leading zero bits in 64-bit representation.                   |
-| `@ctz`      | `x @ctz`                | Count trailing zero bits (`64` for `0`).                            |
-| `@rotl`     | `x k @rotl`             | Rotate 64-bit `x` left by `k` bits.                                 |
-| `@rotr`     | `x k @rotr`             | Rotate 64-bit `x` right by `k` bits.                                |
-| `@bswap16`  | `x @bswap16`            | Swap byte order of low 16 bits as `uint16`.                         |
-| `@bswap32`  | `x @bswap32`            | Swap byte order of low 32 bits as `uint32`.                         |
-| `@bswap64`  | `x @bswap64`            | Swap byte order of 64 bits as `uint64` (alias: `@bswap`).           |
-| `@bitrev`   | `x @bitrev`             | Reverse all 64 bits.                                                |
-| `@hi`       | `x n @hi`               | Top (most significant) `n` bits of `x`.                             |
-| `@lo`       | `x n @lo`               | Bottom (least significant) `n` bits of `x`.                         |
-| `@split`    | `bs k @split`           | Split `bitstr` into upper bits and low `k` bits.                    |
-| `@repeat`   | `bs n @repeat`          | Concatenate `n` copies of `bitstr` `bs`.                            |
-| `@bpopcount`| `bs @bpopcount`         | Count set bits in `bitstr` `bs`.                                    |
-| `@bclz`     | `bs @bclz`              | Count leading zero bits in `bitstr` `bs`.                           |
-| `@bctz`     | `bs @bctz`              | Count trailing zero bits in `bitstr` `bs`.                          |
-| `@brotl`    | `bs k @brotl`           | Rotate `bitstr` `bs` left by `k` bits.                              |
-| `@brotr`    | `bs k @brotr`           | Rotate `bitstr` `bs` right by `k` bits.                             |
-| `@bbitrev`  | `bs @bbitrev`           | Reverse all bits in `bitstr` `bs`.                                  |
-| `@f32parts` | `x @f32parts`           | Split `float32` into `(sign[1], exp[8], man[23])` bit strings.      |
-| `@f32join`  | `s e m @f32join`        | Assemble `(sign, exp, man)` bit strings into a `float32`.           |
-| `@f64parts` | `x @f64parts`           | Split `float64` into `(sign[1], exp[11], man[52])` bit strings.     |
-| `@f64join`  | `s e m @f64join`        | Assemble `(sign, exp, man)` bit strings into a `float64`.           |
+| `do_n`      | `n { block } do_n`      | Execute `block` `n` times.                                          |
+| `while`     | `{ cond } { block } while` | Execute `block` repeatedly while `cond` is non-zero.             |
+| `ifelse`    | `c { t } { e } ifelse`  | Execute `t` if `c != 0`, otherwise execute `e`.                     |
+| `over`      | `a b over`              | Duplicate the second item onto the top (`a b a`).                   |
+| `rot`       | `a b c rot`             | Rotate the top three items left (`b c a`).                          |
+| `nip`       | `a b nip`               | Drop the second item (`b`).                                         |
+| `tuck`      | `a b tuck`              | Copy the top item below the second (`b a b`).                       |
+| `clear`     | `clear`                 | Drop all values from the stack.                                     |
+| `reduce`    | `init { op } reduce`    | Fold all values on the stack with `op` (`init` if empty).           |
+| `sum`       | `sum`                   | Sum all values on the stack (`0` if empty).                         |
+| `prod`      | `prod`                  | Multiply all values on the stack (`1` if empty).                    |
+| `avg`       | `avg`                   | Arithmetic mean of all values on the stack (`0` if empty).          |
+| `abs`       | `x abs`                 | Absolute value of `x`.                                              |
+| `cmp`       | `a b cmp`               | `-1` if `a < b`, `0` if `a == b`, `1` if `a > b`.                   |
+| `min`       | `a b min`               | Smaller of `a` and `b`.                                             |
+| `max`       | `a b max`               | Larger of `a` and `b`.                                              |
+| `mod`       | `a b mod`               | Remainder of integer division `a / b`.                              |
+| `gcd`       | `a b gcd`               | Greatest common divisor of `a` and `b`.                             |
+| `fact`      | `n fact`                | Factorial `n!`.                                                     |
+| `popcount`  | `x popcount`            | Count set bits in `x`.                                              |
+| `parity`    | `x parity`              | `1` if `popcount(x)` is odd, `0` if even.                           |
+| `mask`      | `n mask`                | Bitmask with the lowest `n` bits set.                               |
+| `bitlen`    | `x bitlen`              | Minimum number of bits to represent unsigned `x`.                   |
+| `clz`       | `x clz`                 | Count leading zero bits in 64-bit representation.                   |
+| `ctz`       | `x ctz`                 | Count trailing zero bits (`64` for `0`).                            |
+| `rotl`      | `x k rotl`              | Rotate 64-bit `x` left by `k` bits.                                 |
+| `rotr`      | `x k rotr`              | Rotate 64-bit `x` right by `k` bits.                                |
+| `bswap16`   | `x bswap16`             | Swap byte order of low 16 bits as `uint16`.                         |
+| `bswap32`   | `x bswap32`             | Swap byte order of low 32 bits as `uint32`.                         |
+| `bswap64`   | `x bswap64`             | Swap byte order of 64 bits as `uint64` (alias: `bswap`).            |
+| `bitrev`    | `x bitrev`              | Reverse all 64 bits.                                                |
+| `hi`        | `x n hi`                | Top (most significant) `n` bits of `x`.                             |
+| `lo`        | `x n lo`                | Bottom (least significant) `n` bits of `x`.                         |
+| `split`     | `bs k split`            | Split `bitstr` into upper bits and low `k` bits.                    |
+| `repeat`    | `bs n repeat`           | Concatenate `n` copies of `bitstr` `bs`.                            |
+| `bpopcount` | `bs bpopcount`          | Count set bits in `bitstr` `bs`.                                    |
+| `bclz`      | `bs bclz`               | Count leading zero bits in `bitstr` `bs`.                           |
+| `bctz`      | `bs bctz`               | Count trailing zero bits in `bitstr` `bs`.                          |
+| `brotl`     | `bs k brotl`            | Rotate `bitstr` `bs` left by `k` bits.                              |
+| `brotr`     | `bs k brotr`            | Rotate `bitstr` `bs` right by `k` bits.                             |
+| `bbitrev`   | `bs bbitrev`            | Reverse all bits in `bitstr` `bs`.                                  |
+| `f32parts`  | `x f32parts`            | Split `float32` into `(sign[1], exp[8], man[23])` bit strings.      |
+| `f32join`   | `s e m f32join`         | Assemble `(sign, exp, man)` bit strings into a `float32`.           |
+| `f64parts`  | `x f64parts`            | Split `float64` into `(sign[1], exp[11], man[52])` bit strings.     |
+| `f64join`   | `s e m f64join`         | Assemble `(sign, exp, man)` bit strings into a `float64`.           |
