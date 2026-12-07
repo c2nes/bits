@@ -46,6 +46,7 @@ const (
 	OpExp
 	OpMul
 	OpDiv
+	OpMod
 	OpSub
 	OpAdd
 	OpXor
@@ -109,6 +110,7 @@ var coreBuiltins = map[string]any{
 	"**":    OpExp,
 	"*":     OpMul,
 	"/":     OpDiv,
+	"%":     OpMod,
 	"-":     OpSub,
 	"++":    OpConcat,
 	"+":     OpAdd,
@@ -116,7 +118,7 @@ var coreBuiltins = map[string]any{
 	"|":     OpOr,
 	"&":     OpAnd,
 	"~":     OpNot,
-	"!":     OpNeg,
+	"neg":   OpNeg,
 	"i8":    OpI8,
 	"i16":   OpI16,
 	"i32":   OpI32,
@@ -348,6 +350,48 @@ func scanIdent(s string) string {
 	return s[:i]
 }
 
+func parseVarList(script string, makeOp func(string) any) (any, string, error) {
+	rest := script[1:] // skip opening '('
+	var names []string
+	for {
+		rest = strings.TrimSpace(rest)
+		if rest == "" {
+			return nil, "", fmt.Errorf("unclosed var list")
+		}
+		if comment := reComment.FindString(rest); comment != "" {
+			rest = rest[len(comment):]
+			continue
+		}
+		if strings.HasPrefix(rest, ")") {
+			rest = rest[1:]
+			break
+		}
+		name := scanIdent(rest)
+		if name == "" {
+			return syntaxError(rest)
+		}
+		names = append(names, name)
+		rest = rest[len(name):]
+	}
+	ops := make([]any, len(names))
+	for i, name := range names {
+		ops[len(names)-1-i] = makeOp(name)
+	}
+	return ops, rest, nil
+}
+
+func parseBind(script, prefix string, makeOp func(string) any) (any, string, error) {
+	rest := script[len(prefix):]
+	if strings.HasPrefix(rest, "(") {
+		return parseVarList(rest, makeOp)
+	}
+	name := scanIdent(rest)
+	if name == "" {
+		return syntaxError(script)
+	}
+	return makeOp(name), rest[len(name):], nil
+}
+
 func popToken(script string) (any, string, error) {
 	script = strings.TrimSpace(script)
 	if script == "" {
@@ -384,19 +428,11 @@ func popToken(script string) (any, string, error) {
 	}
 
 	if strings.HasPrefix(script, ":=") {
-		name := scanIdent(script[2:])
-		if name == "" {
-			return syntaxError(script)
-		}
-		return OpDeclVar(name), script[2+len(name):], nil
+		return parseBind(script, ":=", func(name string) any { return OpDeclVar(name) })
 	}
 
 	if strings.HasPrefix(script, "=") && (len(script) == 1 || script[1] != '=') {
-		name := scanIdent(script[1:])
-		if name == "" {
-			return syntaxError(script)
-		}
-		return OpSetVar(name), script[1+len(name):], nil
+		return parseBind(script, "=", func(name string) any { return OpSetVar(name) })
 	}
 
 	if s := reSliceHigh.FindString(script); s != "" {
@@ -783,6 +819,8 @@ func runOp(v Op, stack *Stack, callStack *CallStack, callTargets *[]any) bool {
 		dispatchBinaryOp(stack, "*", Num.OpMul, BitString.OpMul)
 	case OpDiv:
 		dispatchBinaryOp(stack, "/", Num.OpDiv, BitString.OpDiv)
+	case OpMod:
+		dispatchBinaryOp(stack, "%", Num.OpMod, BitString.OpMod)
 	case OpExp:
 		if stack.Len() >= 2 {
 			if exp, ok := stack.Top().(Num); ok && exp.CanInt() && exp.Int() < 0 {
@@ -814,7 +852,7 @@ func runOp(v Op, stack *Stack, callStack *CallStack, callTargets *[]any) bool {
 	case OpGe:
 		dispatchBinaryOp(stack, ">=", Num.OpGe, BitString.OpGe)
 	case OpNeg:
-		dispatchUnaryOp(stack, "!", Num.OpNeg, BitString.OpNeg)
+		dispatchUnaryOp(stack, "neg", Num.OpNeg, BitString.OpNeg)
 	// Bitwise operations
 	case OpXor:
 		dispatchBinaryOp(stack, "^", Num.OpXor, BitString.OpXor)

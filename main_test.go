@@ -28,6 +28,10 @@ func TestRun(t *testing.T) {
 		{"subtract", "5 2 -", []any{uint64(3)}, ""},
 		{"multiply", "3 4 *", []any{uint64(12)}, ""},
 		{"divide", "10 2 /", []any{uint64(5)}, ""},
+		{"modulo", "10 3 %", []any{uint64(1)}, ""},
+		{"modulo signed", "-10 3 %", []any{int64(-1)}, ""},
+		{"modulo u8", "5 u8 3 %", []any{uint8(2)}, ""},
+		{"modulo float", "5.5 2.0 %", []any{float64(1.5)}, ""},
 		{"exponent", "2 8 **", []any{uint64(256)}, ""},
 
 		// Number Bases
@@ -54,7 +58,8 @@ func TestRun(t *testing.T) {
 		{"shr", "256 4 >>", []any{uint64(16)}, ""},
 
 		// Unary Operations
-		{"negate", "10 !", []any{int64(-10)}, ""},
+		{"negate", "10 neg", []any{int64(-10)}, ""},
+		{"negate zero float", "0.0 neg", []any{math.Copysign(0, -1)}, ""},
 
 		// Float/Bits Conversion
 		{"bits", "1.0 f64 bits", []any{uint64(0x3ff0000000000000)}, ""},
@@ -69,6 +74,7 @@ func TestRun(t *testing.T) {
 		{"stack underflow", "1 +", nil, "runtime error: index out of range"},
 		{"undefined var", "1 foo", nil, `no such var: "foo"`},
 		{"division by zero", "1 0 /", nil, "runtime error: integer divide by zero"},
+		{"modulo by zero", "1 0 %", nil, "runtime error: integer divide by zero"},
 		{"float division by zero", "1.0 0.0 /", []any{math.Inf(1)}, ""},
 		{"uint8 overflow", "255 u8 1 +", []any{uint8(0)}, ""},
 		{"int32 overflow", "0x7fffffff i32 1 +", []any{int32(math.MinInt32)}, ""},
@@ -147,6 +153,12 @@ func TestRun(t *testing.T) {
 		{"shadow outer var with :=", "10 :=x { 20 :=x x } @ x", []any{uint64(20), uint64(10)}, ""},
 		{"stateful counter closure", "{ 0 :=c { c 1 + =c c } } :=make_counter make_counter :=c1 make_counter :=c2 c1 c1 c2 c1", []any{uint64(1), uint64(2), uint64(1), uint64(3)}, ""},
 		{"redeclare in same scope", "10 :=x 20 :=x x", []any{uint64(20)}, ""},
+		{"destructure declare", "1 2 3 :=(a b c) a b c", []any{uint64(1), uint64(2), uint64(3)}, ""},
+		{"destructure update", "0 :=a 0 :=b 10 20 =(a b) a b", []any{uint64(10), uint64(20)}, ""},
+		{"destructure empty", "42 :=() =()", []any{uint64(42)}, ""},
+		{"destructure lexical vs update", "1 :=a 2 :=b { 10 20 :=(a b) a b } @() a b", []any{uint64(10), uint64(20), uint64(1), uint64(2)}, ""},
+		{"destructure unclosed", "1 2 :=(a b", nil, "unclosed var list"},
+		{"destructure invalid item", "1 2 :=(a 123)", nil, "syntax error"},
 		{"update undeclared var fails", "10 =missing", nil, `no such var: "missing"`},
 	}
 
@@ -243,8 +255,8 @@ func TestStdlibAliasesAndConstants(t *testing.T) {
 		expectedStack []any
 	}{
 		{"dup alias", "1 2 .", []any{uint64(1), uint64(2), uint64(2)}},
-		{"swap alias", "1 2 %", []any{uint64(2), uint64(1)}},
-		{"neg alias", "10 neg", []any{int64(-10)}},
+		{"mod alias", "10 3 mod", []any{uint64(1)}},
+		{"not alias", "0 not", []any{uint64(1)}},
 		{"call alias", "{ 7 } call", []any{uint64(7)}},
 		{"int8 max", "i8max", []any{int8(math.MaxInt8)}},
 		{"int32 overflow", "i32max 1 +", []any{int32(math.MinInt32)}},
@@ -307,6 +319,13 @@ func TestStdlibControlAndStack(t *testing.T) {
 		{"execute unless bitstr nonzero", "0b001:3 { 42 } @!", []any{}},
 		{"execute unless call syntax", "@!(0 { 42 })", []any{uint64(42)}},
 		{"execute unless quoted op", "0 { 1 2 } @! +", []any{uint64(3)}},
+		{"not zero", "0 !", []any{uint64(1)}},
+		{"not neg zero", "-0.0 !", []any{uint64(1)}},
+		{"not positive", "5 !", []any{uint64(0)}},
+		{"not nan", "0.0 0.0 / !", []any{uint64(0)}},
+		{"not bitstr empty", "0:0 !", []any{uint64(1)}},
+		{"not bitstr zero", "0:3 !", []any{uint64(1)}},
+		{"not bitstr nonzero", "0b001:3 !", []any{uint64(0)}},
 		{"drop", "1 2 drop", []any{uint64(1)}},
 		{"dup", "1 2 dup", []any{uint64(1), uint64(2), uint64(2)}},
 		{"dup callable", "{ 3 } dup @ swap @ +", []any{uint64(6)}},
@@ -623,10 +642,11 @@ func TestBitString(t *testing.T) {
 		{"mul grows width", "0b1111:4 0b1111:4 *", []any{mustBS("11100001")}, ""},
 		{"mul keeps input width", "0b0010:4 0b0011:4 *", []any{mustBS("0110")}, ""},
 		{"div", "0b1111:4 0b010:3 /", []any{mustBS("0111")}, ""},
+		{"mod", "0b1010:4 3 %", []any{mustBS("0001")}, ""},
 		{"exp grows width", "0b10:2 0b100:3 **", []any{mustBS("10000")}, ""},
 		{"exp neg num", "0b101:3 -1 **", []any{mustBS("000")}, ""},
-		{"negate", "0b0001:4 !", []any{mustBS("1111")}, ""},
-		{"negate zero", "0:4 !", []any{mustBS("0000")}, ""},
+		{"negate", "0b0001:4 neg", []any{mustBS("1111")}, ""},
+		{"negate zero", "0:4 neg", []any{mustBS("0000")}, ""},
 		{"mixed add untyped", "0b101:3 1 +", []any{mustBS("110")}, ""},
 		{"mixed add untyped reversed", "1 0b1111:4 +", []any{mustBS("10000")}, ""},
 		{"mixed add overflow uint64", "18446744073709551616 1 +", []any{mustBS("1" + strings.Repeat("0", 63) + "1")}, ""},
@@ -649,6 +669,7 @@ func TestBitString(t *testing.T) {
 
 		// Errors
 		{"div by zero", "0b101:3 0:3 /", nil, "divide by zero"},
+		{"mod by zero", "0b101:3 0:3 %", nil, "divide by zero"},
 		{"slice high oob", "0b101:3 ::4", nil, "out of range"},
 		{"slice len gt hi oob", "0b101:3 2 3 slice", nil, "out of range"},
 		{"fbits bad len", "0b101:3 fbits", nil, "fbits requires 32 or 64 bits"},
@@ -776,8 +797,8 @@ func TestTokenize(t *testing.T) {
 		},
 		{
 			name:           "all operators",
-			script:         "<< >> ** * / - + ^ | & ~ ! == != < <= > >=",
-			expectedTokens: []any{OpCallVar("<<"), OpCallVar(">>"), OpCallVar("**"), OpCallVar("*"), OpCallVar("/"), OpCallVar("-"), OpCallVar("+"), OpCallVar("^"), OpCallVar("|"), OpCallVar("&"), OpCallVar("~"), OpCallVar("!"), OpCallVar("=="), OpCallVar("!="), OpCallVar("<"), OpCallVar("<="), OpCallVar(">"), OpCallVar(">=")},
+			script:         "<< >> ** * / % - + ^ | & ~ == != < <= > >=",
+			expectedTokens: []any{OpCallVar("<<"), OpCallVar(">>"), OpCallVar("**"), OpCallVar("*"), OpCallVar("/"), OpCallVar("%"), OpCallVar("-"), OpCallVar("+"), OpCallVar("^"), OpCallVar("|"), OpCallVar("&"), OpCallVar("~"), OpCallVar("=="), OpCallVar("!="), OpCallVar("<"), OpCallVar("<="), OpCallVar(">"), OpCallVar(">=")},
 		},
 		{
 			name:           "conditional execute operators",
@@ -791,8 +812,8 @@ func TestTokenize(t *testing.T) {
 		},
 		{
 			name:           "variables and symbolic names",
-			script:         ":=x =x $x x d:3 $+ :=empty? empty? :=pi// Pi",
-			expectedTokens: []any{OpDeclVar("x"), OpSetVar("x"), OpUseVar("x"), OpCallVar("x"), OpCallVar("d"), uint64(3), OpZext, OpUseVar("+"), OpDeclVar("empty?"), OpCallVar("empty?"), OpDeclVar("pi")},
+			script:         ":=x =x $x x d:3 $+ :=empty? empty? :=(a b) =(a b) :=pi// Pi",
+			expectedTokens: []any{OpDeclVar("x"), OpSetVar("x"), OpUseVar("x"), OpCallVar("x"), OpCallVar("d"), uint64(3), OpZext, OpUseVar("+"), OpDeclVar("empty?"), OpCallVar("empty?"), OpDeclVar("b"), OpDeclVar("a"), OpSetVar("b"), OpSetVar("a"), OpDeclVar("pi")},
 		},
 		{
 			name:           "bitstring tokens",
@@ -1052,7 +1073,7 @@ func TestDecInfEnc(t *testing.T) {
 		"-0.1",                // negative E = -1
 		"-0.01",               // negative E = -2
 		"-0.0000000000000001", // negative tiny
-		"f64minsubnorm !",     // -5e-324
+		"f64minsubnorm neg",   // -5e-324
 		"-0.0",                // -0
 		"0.0",                 // +0
 		"f64minsubnorm",       // 5e-324

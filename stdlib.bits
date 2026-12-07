@@ -7,7 +7,7 @@
 { :=x $x $x }:=dup
 
 // swap(a, b): swap the top two items on the stack
-{ :=a :=b $a $b }:=swap
+{ :=(a b) $b $a }:=swap
 
 // bstr(x): convert input to bitstring (alias for ::)
 { :: }:=bstr
@@ -21,15 +21,14 @@
 
 // --- Aliases & Constants ---
 
-$!             :=neg
 $dup           :=.
-$swap          :=%
 $print         :=p
 $dump          :=d
 $list          :=ls
 $list          :=l
 $@             :=call
 $fbits         :=floatfrombits
+$%             :=mod
 
 0 u64                    :=u64min
 0 u64 ~                  :=u64max
@@ -58,16 +57,21 @@ $fbits         :=floatfrombits
 
 // --- Control flow ---
 
+// !(x): logical NOT (1 if x is falsy, 0 otherwise)
+{
+  1 swap { drop 0 } @?
+}:=!
+
+$!             :=not
+
 // @!(cond, fn): execute `fn` if `cond` is falsy (0 or all-zero bitstr)
 {
-  :=fn :=cond
-  { 1 swap { drop 0 } @? } :=lnot
-  lnot(cond) $fn @?
+  swap ! swap @?
 }:=@!
 
 // while(cond, block): execute `block` repeatedly while `cond` is non-zero
 {
-  :=block :=cond
+  :=(cond block)
   {
     $_ :=continue
     cond {
@@ -79,13 +83,13 @@ $fbits         :=floatfrombits
 
 // do_n(n, block): execute `block` `n` times
 {
-  :=block :=n
+  :=(n block)
   while({ n 0 > } { block n 1 - =n })
 }:=do_n
 
 // ifelse(cond, then, else): execute `then` if `cond` is truthy, otherwise `else`
 {
-  :=else :=then :=cond
+  :=(cond then else)
   cond $then @?
   cond $else @!
 }:=ifelse
@@ -149,7 +153,7 @@ $fbits         :=floatfrombits
     x 1:1 - x len zext
   } {
     ifelse(is_float(x) {
-      x ! succ !
+      x neg succ neg
     } {
       x 1 -
     })
@@ -175,13 +179,13 @@ $pred          :=prev
 
 // over(a, b): duplicate the second item on the stack onto the top
 {
-  :=b :=a
+  :=(a b)
   $a $b $a
 }:=over
 
 // rot(a, b, c): rotate the top three stack items left (a b c -> b c a)
 {
-  :=c :=b :=a
+  :=(a b c)
   $b $c $a
 }:=rot
 
@@ -230,12 +234,12 @@ $pred          :=prev
 
 // abs(x): absolute value of the top item on the stack
 {
-  ifelse(is_bitstr(dup) { } { dup 0 < { ! } @? })
+  ifelse(is_bitstr(dup) { } { dup 0 < { neg } @? })
 }:=abs
 
 // cmp(a, b): -1 if a < b, 0 if a == b, 1 if a > b
 {
-  :=b :=a
+  :=(a b)
   0
   a b < { drop -1 } @?
   a b > { drop 1 } @?
@@ -243,23 +247,17 @@ $pred          :=prev
 
 // min(a, b): smaller of the top two values on the stack
 {
-  :=b :=a
+  :=(a b)
   b
   a b < { drop a } @?
 }:=min
 
 // max(a, b): larger of the top two values on the stack
 {
-  :=b :=a
+  :=(a b)
   b
   a b > { drop a } @?
 }:=max
-
-// mod(a, b): remainder of integer division a / b
-{
-  :=b :=a
-  a a b / b * -
-}:=mod
 
 // bs_ucmp(a, b): unsigned numeric comparison of bitstrings/ints (-1, 0, or 1)
 {
@@ -271,7 +269,7 @@ $pred          :=prev
 // gcd(a, b): greatest common divisor of two integers
 {
   abs :=b abs :=a
-  while({ ifelse(is_bitstr(b) { bs_ucmp(b 0) 0 i64 > } { b 0 > }) } { mod(a b) b =a =b })
+  while({ ifelse(is_bitstr(b) { bs_ucmp(b 0) 0 i64 > } { b 0 > }) } { b a b % =(a b) })
   a
 }:=gcd
 
@@ -395,7 +393,7 @@ $bswap64 :=bswap
 
 // repeat(bs, n): concatenate n copies of bitstring bs
 {
-  :=n :=bs
+  :=(bs n)
   0:0
   do_n(n { bs ++ })
 }:=repeat
@@ -432,7 +430,7 @@ $bswap64 :=bswap
 
 // brotl(bs, k): rotate bitstring bs left by k bits
 {
-  :=k :=bs
+  :=(bs k)
   bs len :=w
   ifelse(w {
     mod(k w) =k
@@ -445,7 +443,7 @@ $bswap64 :=bswap
 
 // brotr(bs, k): rotate bitstring bs right by k bits
 {
-  :=k :=bs
+  :=(bs k)
   bs len :=w
   ifelse(w {
     mod(k w) =k
@@ -477,7 +475,7 @@ $bswap64 :=bswap
 
 // f32join(sign, exp, man): assemble sign, exponent, and mantissa bitstrings into float32
 {
-  :=man :=exp :=sign
+  :=(sign exp man)
   sign 1 zext exp 8 zext ++ man 23 zext ++ fbits
 }:=f32join
 
@@ -491,7 +489,7 @@ $bswap64 :=bswap
 
 // f64join(sign, exp, man): assemble sign, exponent, and mantissa bitstrings into float64
 {
-  :=man :=exp :=sign
+  :=(sign exp man)
   sign 1 zext exp 11 zext ++ man 52 zext ++ fbits
 }:=f64join
 
@@ -501,12 +499,12 @@ $bswap64 :=bswap
   0 :=sign_bs 0 :=exp_bs 0 :=man_bs
   0 i64 :=mbits 0 i64 :=bias 0 :=inf_exp
   ifelse(val :: len 32 == val ulp 1 != & {
-    val f32parts =man_bs =exp_bs =sign_bs
+    val f32parts =(sign_bs exp_bs man_bs)
     24 i64 =mbits
     127 i64 =bias
     0xff =inf_exp
   } {
-    val f64parts =man_bs =exp_bs =sign_bs
+    val f64parts =(sign_bs exp_bs man_bs)
     53 i64 =mbits
     1023 i64 =bias
     0x7ff =inf_exp
@@ -619,11 +617,11 @@ $bswap64 :=bswap
     } {
       x f64parts 0x7ff u64
     })
-    :=inf_exp u64 :=man_v u64 :=exp_v u64 :=sign_v
-    sign_v 0 u64 !=
-    exp_v inf_exp ==
-    man_v 0 u64 !=
-    exp_v 0 u64 == man_v 0 u64 == &
+    :=(sign_bs exp_bs man_bs inf_exp)
+    sign_bs u64 0 u64 !=
+    exp_bs u64 inf_exp ==
+    man_bs u64 0 u64 !=
+    exp_bs u64 0 u64 == man_bs u64 0 u64 == &
   }:=classify_float
 
   // count_digits(n): number of decimal digits in unsigned integer n >= 1
@@ -646,7 +644,7 @@ $bswap64 :=bswap
 
   // encode_exp(neg, exp_sci): encode T (1 bit) + E (modified Elias Gamma)
   {
-    :=exp_sci :=neg
+    :=(neg exp_sci)
     ifelse(exp_sci 0 i64 < {
       gamma_pos(0 i64 exp_sci - u64) ~
     } {
@@ -657,7 +655,7 @@ $bswap64 :=bswap
 
   // encode_mantissa(neg, man, nd): encode M as 4-bit tetrade + 10-bit declets
   {
-    :=nd :=man :=neg
+    :=(neg man nd)
     man bstr :=m
     neg { 10:4 nd ** m - =m } @?
 
@@ -685,7 +683,7 @@ $bswap64 :=bswap
 
   // encode_special(is_neg, is_inf_nan, man_nz): encode ±0, ±Inf, or NaN
   {
-    :=man_nz :=is_inf_nan :=is_neg
+    :=(is_neg is_inf_nan man_nz)
     ifelse(is_inf_nan {
       ifelse(man_nz { 0b111:3 } {
         ifelse(is_neg { 0b00:2 } { 0b11:2 })
@@ -698,7 +696,7 @@ $bswap64 :=bswap
   // encode_finite(x): encode non-zero finite value as STEM bitstring
   {
     :=x
-    x fdec :=man :=exp10 :=sign_i
+    x fdec :=(sign_i exp10 man)
     sign_i 0 i64 < :=neg
     count_digits(man) :=nd
     exp10 nd i64 + 1 i64 - :=exp_sci
@@ -707,7 +705,7 @@ $bswap64 :=bswap
     encode_mantissa(neg man nd) ++
   }:=encode_finite
 
-  classify_float(val) :=is_zero :=man_nz :=is_inf_nan :=is_neg
+  classify_float(val) :=(is_neg is_inf_nan man_nz is_zero)
   ifelse(is_inf_nan is_zero | {
     encode_special(is_neg is_inf_nan man_nz)
   } {

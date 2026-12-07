@@ -124,6 +124,14 @@ func (b BitString) OpDiv(o BitString) BitString {
 	return newBitString(res, max(b.len, o.len, res.BitLen()))
 }
 
+func (b BitString) OpMod(o BitString) BitString {
+	if o.bits.Sign() == 0 {
+		panic("runtime error: integer divide by zero")
+	}
+	res := new(big.Int).Rem(b.bits, o.bits)
+	return newBitString(res, max(b.len, o.len, res.BitLen()))
+}
+
 func (b BitString) OpExp(o BitString) BitString {
 	res := new(big.Int).Exp(b.bits, o.bits, nil)
 	return newBitString(res, max(b.len, o.len, res.BitLen()))

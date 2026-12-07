@@ -248,6 +248,12 @@ func (n Num) OpDiv(m Num) Num {
 	return dispatchBinary(n, m, div[float64], div[int64], div[uint64])
 }
 
+func modInt[N Integer64](n, m N) N { return n % m }
+
+func (n Num) OpMod(m Num) Num {
+	return dispatchBinary(n, m, math.Mod, modInt[int64], modInt[uint64])
+}
+
 func expFloat(n, m float64) float64 { return math.Pow(n, m) }
 func expInt[N Integer64](n, m N) N {
 	if n == 1 || m == 0 {

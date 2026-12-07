@@ -148,7 +148,7 @@ Arbitrary-width bit sequences (`bitstr[N]`, displayed MSB-to-LSB left-to-right, 
 ```
 
 - Bitwise `&`, `|`, `^` and slicing (`:N`, `:hi:len` / `slice`) implicitly zero-pad above the MSB when widening (`:hi:len` requires `len <= hi`, while `::N` requires `N <= len(x)`).
-- Arithmetic (`+`, `-`, `*`, `/`, `**`, `!`, `succ`, `pred`, `ulp`) works on `bitstr` values and mixed `bitstr`/`Num` operands. Result width is `max(input widths, result.BitLen())` (wrapping negative `-` / `!` / `pred` two's-complement to `max(input widths)`), and untyped non-float numbers convert via `bstr`/`::` at their minimal bit length `max(BitLen(), 1)` while typed numbers keep their explicit width.
+- Arithmetic (`+`, `-`, `*`, `/`, `%`, `**`, `neg`, `succ`, `pred`, `ulp`) works on `bitstr` values and mixed `bitstr`/`Num` operands. Result width is `max(input widths, result.BitLen())` (wrapping negative `-` / `neg` / `pred` two's-complement to `max(input widths)`), and untyped non-float numbers convert via `bstr`/`::` at their minimal bit length `max(BitLen(), 1)` while typed numbers keep their explicit width.
 - Non-negative binary (`0b...`), hex (`0x...`), and decimal integer literals overflowing 64 bits automatically become `bitstr[N]` values instead of failing or truncating.
 - Comparisons (`==`, `!=`, `<`, `<=`, `>`, `>=`) compare bit strings MSB-first lexicographically, breaking prefix ties by shorter length (`0b10:2 < 0b100:3`). Use `bs_ucmp` in `stdlib.bits` for zero-left-padded unsigned numeric comparison across mismatched widths.
 - `~` preserves the bit string's width; on bit strings `<<` zero-pads and increases width by `n`, while `>>` drops the lowest `n` bits.
@@ -158,8 +158,8 @@ Arbitrary-width bit sequences (`bitstr[N]`, displayed MSB-to-LSB left-to-right, 
 
 Builtins and user definitions share the same lexical namespace. Identifiers may contain letters, digits, underscores, and operator symbols (excluding whitespace, `{ } ( ) : $ # " ' , ;`, and `//`, and may not start with `0`–`9` or `=` except `==`...):
 
-- `:=name` pops the top of the stack and declares (or redeclares) `name` in the current lexical scope.
-- `=name` pops the top of the stack and updates an existing `name` in the nearest enclosing lexical scope (errors if undeclared).
+- `:=name` pops the top of the stack and declares (or redeclares) `name` in the current lexical scope. `:=(a b ...)` destructures multiple stack items in push order (`a` receives the deepest, rightmost name receives the top).
+- `=name` pops the top of the stack and updates an existing `name` in the nearest enclosing lexical scope (errors if undeclared). `=(a b ...)` updates multiple variables in push order.
 - `name` invokes `name` if it is a block or builtin, or pushes its value onto the stack if it is a number or bit string.
 - `$name` pushes the value of `name` directly onto the stack without invoking it (Lisp-style quoting for blocks and builtins, e.g. `$+` or `$dup`).
 - `@(args)` and `name(args)` pop/look up the callable, evaluate `args` left-to-right onto the stack, and invoke it (equivalent to `args { ... } @` / `args name`).
@@ -218,10 +218,11 @@ Defined in [stdlib.bits](stdlib.bits):
 | `**`    |                 | Exponentiation.                                                       |
 | `*`     |                 | Multiplication.                                                       |
 | `/`     |                 | Division.                                                             |
+| `%`     | `mod`           | Remainder of division (`mod` alias in `stdlib.bits`).                 |
 | `-`     |                 | Subtraction.                                                          |
 | `+`     |                 | Addition.                                                             |
 | `++`    |                 | Concatenate two bit strings.                                          |
-| `!`     | `neg`           | Negation (`neg` defined in `stdlib.bits`).                            |
+| `neg`   |                 | Arithmetic negation.                                                  |
 | `^`     |                 | Bitwise xor.                                                          |
 | `\|`    |                 | Bitwise or.                                                           |
 | `&`     |                 | Bitwise and.                                                          |
@@ -259,12 +260,13 @@ Defined in [stdlib.bits](stdlib.bits):
 | Function    | Stack / Arguments       | Description                                                         |
 | ----------- | ----------------------- | ------------------------------------------------------------------- |
 | `@!`        | `x { block } @! `       | Execute `block` if `x` is falsy (`0` or all-zero `bitstr`).         |
+| `!`         | `x !` / `x not`         | Logical NOT (`1` if falsy, `0` otherwise).                          |
 | `do_n`      | `n { block } do_n`      | Execute `block` `n` times.                                          |
 | `while`     | `{ cond } { block } while` | Execute `block` repeatedly while `cond` is non-zero.             |
 | `ifelse`    | `c { t } { e } ifelse`  | Execute `t` if `c` is truthy, otherwise execute `e`.                |
 | `drop`      | `x drop`                | Drop the top item from the stack.                                   |
 | `dup`       | `x dup` / `x .`         | Duplicate the top item on the stack.                                |
-| `swap`      | `a b swap` / `a b %`    | Swap the top two items on the stack.                                |
+| `swap`      | `a b swap`              | Swap the top two items on the stack.                                |
 | `over`      | `a b over`              | Duplicate the second item onto the top (`a b a`).                   |
 | `rot`       | `a b c rot`             | Rotate the top three items left (`b c a`).                          |
 | `nip`       | `a b nip`               | Drop the second item (`b`).                                         |
@@ -278,7 +280,7 @@ Defined in [stdlib.bits](stdlib.bits):
 | `cmp`       | `a b cmp`               | `-1` if `a < b`, `0` if `a == b`, `1` if `a > b`.                   |
 | `min`       | `a b min`               | Smaller of `a` and `b`.                                             |
 | `max`       | `a b max`               | Larger of `a` and `b`.                                              |
-| `mod`       | `a b mod`               | Remainder of integer division `a / b`.                              |
+| `mod`       | `a b mod`               | Remainder of division (alias for `%`).                              |
 | `gcd`       | `a b gcd`               | Greatest common divisor of `a` and `b`.                             |
 | `fact`      | `n fact`                | Factorial `n!`.                                                     |
 | `bs_ucmp`   | `a b bs_ucmp`           | Unsigned numeric comparison across bit strings (`-1`, `0`, `1`).    |
