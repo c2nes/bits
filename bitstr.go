@@ -63,16 +63,39 @@ func (b BitString) Len() int {
 	return b.len
 }
 
-func (b BitString) Equals(o BitString) bool {
-	return b.len == o.len && b.bits.Cmp(o.bits) == 0
+// cmpBitString compares two bit strings lexicographically from MSB to LSB,
+// breaking prefix ties by shorter length.
+func cmpBitString(a, b BitString) int {
+	minLen := min(a.len, b.len)
+	for i := range minLen {
+		ab := a.bits.Bit(a.len - 1 - i)
+		bb := b.bits.Bit(b.len - 1 - i)
+		if ab != bb {
+			if ab < bb {
+				return -1
+			}
+			return 1
+		}
+	}
+	if a.len < b.len {
+		return -1
+	}
+	if a.len > b.len {
+		return 1
+	}
+	return 0
 }
 
-func (b BitString) OpEq(o BitString) Num { return boolNum(b.Equals(o)) }
-func (b BitString) OpNe(o BitString) Num { return boolNum(!b.Equals(o)) }
-func (b BitString) OpLt(o BitString) Num { return boolNum(b.bits.Cmp(o.bits) < 0) }
-func (b BitString) OpLe(o BitString) Num { return boolNum(b.bits.Cmp(o.bits) <= 0) }
-func (b BitString) OpGt(o BitString) Num { return boolNum(b.bits.Cmp(o.bits) > 0) }
-func (b BitString) OpGe(o BitString) Num { return boolNum(b.bits.Cmp(o.bits) >= 0) }
+func (b BitString) Equals(o BitString) bool {
+	return cmpBitString(b, o) == 0
+}
+
+func (b BitString) OpEq(o BitString) Num { return boolNum(cmpBitString(b, o) == 0) }
+func (b BitString) OpNe(o BitString) Num { return boolNum(cmpBitString(b, o) != 0) }
+func (b BitString) OpLt(o BitString) Num { return boolNum(cmpBitString(b, o) < 0) }
+func (b BitString) OpLe(o BitString) Num { return boolNum(cmpBitString(b, o) <= 0) }
+func (b BitString) OpGt(o BitString) Num { return boolNum(cmpBitString(b, o) > 0) }
+func (b BitString) OpGe(o BitString) Num { return boolNum(cmpBitString(b, o) >= 0) }
 
 func (b BitString) OpAdd(o BitString) BitString {
 	res := new(big.Int).Add(b.bits, o.bits)
@@ -114,19 +137,6 @@ func (b BitString) OpNeg() BitString {
 	return newBitString(new(big.Int).Neg(b.bits), b.len)
 }
 
-func (b BitString) OpSucc() BitString {
-	res := new(big.Int).Add(b.bits, big.NewInt(1))
-	return newBitString(res, max(b.len, res.BitLen()))
-}
-
-func (b BitString) OpPred() BitString {
-	return newBitString(new(big.Int).Sub(b.bits, big.NewInt(1)), b.len)
-}
-
-func (b BitString) OpUlp() BitString {
-	return newBitString(big.NewInt(1), max(b.len, 1))
-}
-
 func (b BitString) OpNot() BitString {
 	return newBitString(new(big.Int).Xor(maskBig(b.len), b.bits), b.len)
 }
@@ -151,10 +161,7 @@ func (b BitString) OpShl(m Num) BitString {
 	if shift < 0 {
 		return b.OpShr(Num{int64(-shift), false})
 	}
-	if shift >= b.len {
-		return newBitString(big.NewInt(0), b.len)
-	}
-	return newBitString(new(big.Int).Lsh(b.bits, uint(shift)), b.len)
+	return newBitString(new(big.Int).Lsh(b.bits, uint(shift)), b.len+shift)
 }
 
 func (b BitString) OpShr(m Num) BitString {
@@ -163,9 +170,9 @@ func (b BitString) OpShr(m Num) BitString {
 		return b.OpShl(Num{int64(-shift), false})
 	}
 	if shift >= b.len {
-		return newBitString(big.NewInt(0), b.len)
+		return newBitString(big.NewInt(0), 0)
 	}
-	return newBitString(new(big.Int).Rsh(b.bits, uint(shift)), b.len)
+	return newBitString(new(big.Int).Rsh(b.bits, uint(shift)), b.len-shift)
 }
 
 func (b BitString) OpConcat(o BitString) BitString {
@@ -181,13 +188,6 @@ func (b BitString) OpSlice(hi, length int) BitString {
 	lo := hi - length
 	out := new(big.Int).Rsh(b.bits, uint(lo))
 	return newBitString(out, length)
-}
-
-func (b BitString) OpAt(i int) Num {
-	if i < 1 || i > b.len {
-		panic(fmt.Sprintf("bit index %d out of range for bitstr[%d]", i, b.len))
-	}
-	return Num{uint64(b.bits.Bit(i - 1)), false}
 }
 
 func (b BitString) OpZext(w int) BitString {

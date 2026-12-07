@@ -40,11 +40,6 @@ func TestRun(t *testing.T) {
 		{"float add", "1.5 2.5 +", []any{float64(4.0)}, ""},
 		{"mixed add", "10 1.5 +", []any{float64(11.5)}, ""},
 
-		// Stack Manipulation
-		{"dup", "1 2 dup", []any{uint64(1), uint64(2), uint64(2)}, ""},
-		{"swap", "1 2 swap", []any{uint64(2), uint64(1)}, ""},
-		{"drop", "1 2 drop", []any{uint64(1)}, ""},
-
 		// Type Conversions
 		{"i32 conv", "3.14 i32", []any{int32(3)}, ""},
 		{"u8 conv", "255 u8", []any{uint8(255)}, ""},
@@ -100,21 +95,21 @@ func TestRun(t *testing.T) {
 		{"le false", "6 5 <=", []any{uint64(0)}, ""},
 		{"gt true", "5 3 >", []any{uint64(1)}, ""},
 		{"ge equal", "5 5 >=", []any{uint64(1)}, ""},
-		{"nan eq", "0.0 0.0 / dup ==", []any{uint64(0)}, ""},
-		{"nan ne", "0.0 0.0 / dup !=", []any{uint64(1)}, ""},
+		{"nan eq", "0.0 0.0 / :=n n n ==", []any{uint64(0)}, ""},
+		{"nan ne", "0.0 0.0 / :=n n n !=", []any{uint64(1)}, ""},
 		{"nan lt", "0.0 0.0 / 1 <", []any{uint64(0)}, ""},
 		{"nan le", "0.0 0.0 / 1 <=", []any{uint64(0)}, ""},
 		{"nan gt", "0.0 0.0 / 1 >", []any{uint64(0)}, ""},
 		{"nan ge", "0.0 0.0 / 1 >=", []any{uint64(0)}, ""},
 
-		// Conditional execution (@=, @!, @<, @>)
-		{"execute eq true", "0 { 42 } @=", []any{uint64(42)}, ""},
-		{"execute eq false", "1 { 42 } @=", []any{}, ""},
-		{"execute ne zero", "0 { 42 } @!", []any{}, ""},
-		{"execute ne positive", "5 { 42 } @!", []any{uint64(42)}, ""},
-		{"execute ne negative", "-5 { 42 } @!", []any{uint64(42)}, ""},
-		{"execute ne int64 min", "0x8000000000000000 i64 { 42 } @!", []any{uint64(42)}, ""},
-		{"execute ne loop", "-3 { dup 1 + dup $_ @! } @", []any{int64(-3), int64(-2), int64(-1), int64(0)}, ""},
+		// Conditional execution (@?)
+		{"execute if false zero", "0 { 42 } @?", []any{}, ""},
+		{"execute if false neg zero", "-0.0 { 42 } @?", []any{}, ""},
+		{"execute if true positive", "5 { 42 } @?", []any{uint64(42)}, ""},
+		{"execute if true negative", "-5 { 42 } @?", []any{uint64(42)}, ""},
+		{"execute if true nan", "0.0 0.0 / { 42 } @?", []any{uint64(42)}, ""},
+		{"execute if true int64 min", "0x8000000000000000 i64 { 42 } @?", []any{uint64(42)}, ""},
+		{"execute if loop", "-3 { :=n n n 1 + :=m m m $_ @? } @", []any{int64(-3), int64(-2), int64(-1), int64(0)}, ""},
 
 		// Call syntax (@(...), name(...)) & unified builtins
 		{"anon call with args", "{ - } @(10 3)", []any{uint64(7)}, ""},
@@ -128,9 +123,9 @@ func TestRun(t *testing.T) {
 		{"quote builtin and execute", "1 2 $+ @", []any{uint64(3)}, ""},
 		{"call builtin with parens", "+(1 2)", []any{uint64(3)}, ""},
 		{"call conversion with parens", "u8(255)", []any{uint8(255)}, ""},
-		{"call builtin conditional op", "@=(0 { 42 })", []any{uint64(42)}, ""},
-		{"builtin conditional target", "0 { 1 2 } @= +", []any{uint64(3)}, ""},
-		{"builtin conditional op", "0 $dup @= 9", nil, "runtime error: index out of range"},
+		{"call builtin conditional op", "@?(1 { 42 })", []any{uint64(42)}, ""},
+		{"builtin conditional target", "1 { 1 2 } @? +", []any{uint64(3)}, ""},
+		{"builtin conditional op", "1 $+ @? 9", nil, "runtime error: index out of range"},
 		{"self eval num var", "42 :=v v $v +", []any{uint64(84)}, ""},
 		{"self eval bitstr var", "0b101:3 :=bs bs len", []any{uint64(3)}, ""},
 		{"var named d with slice", "123 :=d d:3", []any{mustBS("011")}, ""},
@@ -147,7 +142,7 @@ func TestRun(t *testing.T) {
 		// Lexical scoping, declarations (:=), updates (=), & closures
 		{"lexical vs dynamic", "10 :=x { x } :=f { 99 :=x f } @", []any{uint64(10)}, ""},
 		{"closure factory", "{ :=x { x + } } :=make_adder make_adder(10) :=add10 make_adder(20) :=add20 add10(5) add20(5)", []any{uint64(15), uint64(25)}, ""},
-		{"closure with $_ recursion", "{ :=step 0 3 { :=n step + n 1 - dup $_ @> } @ drop } :=run_sum run_sum(10)", []any{uint64(30)}, ""},
+		{"closure with $_ recursion", "{ :=step 0 3 { :=n step + n 1 - :=m m m 0 > $_ @? } @ :=unused } :=run_sum run_sum(10)", []any{uint64(30)}, ""},
 		{"update outer var in block", "10 :=x { 20 =x } @ x", []any{uint64(20)}, ""},
 		{"shadow outer var with :=", "10 :=x { 20 :=x x } @ x", []any{uint64(20), uint64(10)}, ""},
 		{"stateful counter closure", "{ 0 :=c { c 1 + =c c } } :=make_counter make_counter :=c1 make_counter :=c2 c1 c1 c2 c1", []any{uint64(1), uint64(2), uint64(1), uint64(3)}, ""},
@@ -255,7 +250,7 @@ func TestStdlibAliasesAndConstants(t *testing.T) {
 		{"int32 overflow", "i32max 1 +", []any{int32(math.MinInt32)}},
 		{"lt u64max", "u64max 1 - u64max <", []any{uint64(1)}},
 		{"lt i64min i64max", "i64min i64max <", []any{uint64(1)}},
-		{"execute ne int64 min", "i64min { 42 } @!", []any{uint64(42)}},
+		{"execute if int64 min", "i64min { 42 } @?", []any{uint64(42)}},
 		{"f32max", "f32max", []any{float32(math.MaxFloat32)}},
 		{"f64minnorm", "f64minnorm", []any{float64(0x1p-1022)}},
 	})
@@ -301,6 +296,22 @@ func TestStdlibControlAndStack(t *testing.T) {
 		{"ifelse true", "5 { 10 } { 20 } ifelse", []any{uint64(10)}},
 		{"ifelse false", "0 { 10 } { 20 } ifelse", []any{uint64(20)}},
 		{"ifelse negative", "-1 { 10 } { 20 } ifelse", []any{uint64(10)}},
+		{"ifelse bitstr false", "0:3 { 10 } { 20 } ifelse", []any{uint64(20)}},
+		{"ifelse bitstr true", "0b001:3 { 10 } { 20 } ifelse", []any{uint64(10)}},
+		{"execute unless zero", "0 { 42 } @!", []any{uint64(42)}},
+		{"execute unless neg zero", "-0.0 { 42 } @!", []any{uint64(42)}},
+		{"execute unless nonzero", "5 { 42 } @!", []any{}},
+		{"execute unless nan", "0.0 0.0 / { 42 } @!", []any{}},
+		{"execute unless bitstr empty", "0:0 { 42 } @!", []any{uint64(42)}},
+		{"execute unless bitstr wide zero", "0:3 { 42 } @!", []any{uint64(42)}},
+		{"execute unless bitstr nonzero", "0b001:3 { 42 } @!", []any{}},
+		{"execute unless call syntax", "@!(0 { 42 })", []any{uint64(42)}},
+		{"execute unless quoted op", "0 { 1 2 } @! +", []any{uint64(3)}},
+		{"drop", "1 2 drop", []any{uint64(1)}},
+		{"dup", "1 2 dup", []any{uint64(1), uint64(2), uint64(2)}},
+		{"dup callable", "{ 3 } dup @ swap @ +", []any{uint64(6)}},
+		{"swap", "1 2 swap", []any{uint64(2), uint64(1)}},
+		{"swap callable", "{ 10 } { 20 } swap @ swap @", []any{uint64(10), uint64(20)}},
 		{"over", "1 2 over", []any{uint64(1), uint64(2), uint64(1)}},
 		{"rot", "1 2 3 rot", []any{uint64(2), uint64(3), uint64(1)}},
 		{"nip", "1 2 nip", []any{uint64(2)}},
@@ -553,8 +564,13 @@ func TestBitString(t *testing.T) {
 		{"and mixed width", "0b1010:4 0b11:2 &", []any{mustBS("0010")}, ""},
 		{"or mixed width", "0b1010:4 0b11:2 |", []any{mustBS("1011")}, ""},
 		{"xor mixed width", "0b1010:4 0b11:2 ^", []any{mustBS("1001")}, ""},
-		{"shl", "0b1011:4 1 <<", []any{mustBS("0110")}, ""},
-		{"shr", "0b1011:4 1 >>", []any{mustBS("0101")}, ""},
+		{"shl", "0b1011:4 1 <<", []any{mustBS("10110")}, ""},
+		{"shl empty", "0:0 3 <<", []any{mustBS("000")}, ""},
+		{"shr", "0b1011:4 1 >>", []any{mustBS("101")}, ""},
+		{"shr drop all", "0b1011:4 4 >>", []any{mustBS("")}, ""},
+		{"shr drop past len", "0b1011:4 10 >>", []any{mustBS("")}, ""},
+		{"shl neg", "0b1011:4 -1 <<", []any{mustBS("101")}, ""},
+		{"shr neg", "0b1011:4 -1 >>", []any{mustBS("10110")}, ""},
 
 		// Structural ops (1-based LSB, hi:len)
 		{"len", "0b00101:5 len", []any{uint64(5)}, ""},
@@ -562,9 +578,6 @@ func TestBitString(t *testing.T) {
 		{"slice low", "0b11010:5 3 3 slice", []any{mustBS("010")}, ""},
 		{"slice mid", "0b11010:5 4 3 slice", []any{mustBS("101")}, ""},
 		{"slice high", "0b11010:5 5 2 slice", []any{mustBS("11")}, ""},
-		{"at lsb", "0b1010:4 1 at", []any{uint64(0)}, ""},
-		{"at msb", "0b1010:4 4 at", []any{uint64(1)}, ""},
-		{"at num", "5 3 at", []any{uint64(1)}, ""},
 		{"zext grow", "0b101:3 6 zext", []any{mustBS("000101")}, ""},
 		{"zext shrink", "0b11010:5 3 zext", []any{mustBS("010")}, ""},
 		{"sext neg", "0b101:3 8 sext", []any{mustBS("11111101")}, ""},
@@ -596,8 +609,6 @@ func TestBitString(t *testing.T) {
 		{"untyped zero bstr", "0 ::", []any{mustBS("0")}, ""},
 		{"untyped num bstr", "5 ::", []any{mustBS("101")}, ""},
 		{"typed num bstr preserves width", "5 u64 ::", []any{mustBS(strings.Repeat("0", 61) + "101")}, ""},
-		{"u8 bstr", "5 u8 bstr", []any{mustBS("00000101")}, ""},
-		{"f32 bstr", "2.0 f32 bstr", []any{mustBS("0x40000000")}, ""},
 		{"to u8", "0b00001111:8 u8", []any{uint8(15)}, ""},
 		{"to i8 sign ext", "0b1111:4 i8", []any{int8(-1)}, ""},
 		{"to i64 sign ext", "0b1111:4 i64", []any{int64(-1)}, ""},
@@ -616,32 +627,30 @@ func TestBitString(t *testing.T) {
 		{"exp neg num", "0b101:3 -1 **", []any{mustBS("000")}, ""},
 		{"negate", "0b0001:4 !", []any{mustBS("1111")}, ""},
 		{"negate zero", "0:4 !", []any{mustBS("0000")}, ""},
-		{"succ keeps width", "0b0001:4 succ", []any{mustBS("0010")}, ""},
-		{"succ grows width", "0b1111:4 succ", []any{mustBS("10000")}, ""},
-		{"pred", "0b0010:4 pred", []any{mustBS("0001")}, ""},
-		{"pred wraps", "0:4 pred", []any{mustBS("1111")}, ""},
-		{"ulp", "0b0101:4 ulp", []any{mustBS("0001")}, ""},
 		{"mixed add untyped", "0b101:3 1 +", []any{mustBS("110")}, ""},
 		{"mixed add untyped reversed", "1 0b1111:4 +", []any{mustBS("10000")}, ""},
 		{"mixed add overflow uint64", "18446744073709551616 1 +", []any{mustBS("1" + strings.Repeat("0", 63) + "1")}, ""},
 		{"mixed add typed u8", "0b101:3 1 u8 +", []any{mustBS("00000110")}, ""},
 		{"mixed bitwise untyped", "0b101:3 1 &", []any{mustBS("001")}, ""},
-		{"cmp lt", "0b0010:4 0b11:2 <", []any{uint64(1)}, ""},
+		{"cmp lt lex", "0b01:2 0b1:1 <", []any{uint64(1)}, ""},
+		{"cmp lt prefix tiebreak", "0b10:2 0b100:3 <", []any{uint64(1)}, ""},
+		{"cmp lt empty prefix", "0:0 0:1 <", []any{uint64(1)}, ""},
+		{"cmp lt msb", "0b0010:4 0b11:2 <", []any{uint64(1)}, ""},
 		{"cmp mixed", "0b101:3 6 <", []any{uint64(1)}, ""},
 		{"cmp mixed eq same min width", "0b101:3 5 ==", []any{uint64(1)}, ""},
 		{"cmp mixed eq diff width", "0b0101:4 5 ==", []any{uint64(0)}, ""},
 		{"cmp mixed le", "0b0101:4 5 <=", []any{uint64(1)}, ""},
 		{"cmp mixed gt", "10 0b0101:4 >", []any{uint64(1)}, ""},
-		{"cmp mixed ge", "0b0101:4 5 >=", []any{uint64(1)}, ""},
-		{"cond on bitstr zero", "0:3 { 42 } @=", []any{uint64(42)}, ""},
-		{"cond on bitstr nonzero", "0b001:3 { 42 } @!", []any{uint64(42)}, ""},
+		{"cmp mixed ge lex", "0b0101:4 5 >=", []any{uint64(0)}, ""},
+		{"cmp mixed gt lex prefix", "0b1010:4 5 >", []any{uint64(1)}, ""},
+		{"cond on bitstr empty", "0:0 { 42 } @?", []any{}, ""},
+		{"cond on bitstr wide zero", "0:3 { 42 } @?", []any{}, ""},
+		{"cond on bitstr nonzero", "0b001:3 { 42 } @?", []any{uint64(42)}, ""},
 
 		// Errors
 		{"div by zero", "0b101:3 0:3 /", nil, "divide by zero"},
 		{"slice high oob", "0b101:3 ::4", nil, "out of range"},
 		{"slice len gt hi oob", "0b101:3 2 3 slice", nil, "out of range"},
-		{"at oob", "0b101:3 4 at", nil, "out of range"},
-		{"at zero oob", "0b101:3 0 at", nil, "out of range"},
 		{"fbits bad len", "0b101:3 fbits", nil, "fbits requires 32 or 64 bits"},
 	}
 
@@ -680,7 +689,56 @@ func TestStdlibBitString(t *testing.T) {
 		{"fact bitstr", "fact(21::)", []any{mustBS("d:51090942171709440000")}},
 		{"gcd bitstr", "gcd(100000000000000000000 25000000000000000000)", []any{mustBS("d:25000000000000000000")}},
 		{"mod bitstr", "mod(0b1010:4 3)", []any{mustBS("0001")}},
+		{"u8 bstr", "5 u8 bstr", []any{mustBS("00000101")}},
+		{"f32 bstr", "2.0 f32 bstr", []any{mustBS("0x40000000")}},
+		{"at lsb", "0b1010:4 1 at", []any{uint64(0)}},
+		{"at msb", "0b1010:4 4 at", []any{uint64(1)}},
+		{"at num", "5 3 at", []any{uint64(1)}},
+		{"succ bitstr keeps width", "0b0001:4 succ", []any{mustBS("0010")}},
+		{"succ bitstr grows width", "0b1111:4 succ", []any{mustBS("10000")}},
+		{"pred bitstr", "0b0010:4 pred", []any{mustBS("0001")}},
+		{"pred bitstr wraps", "0:4 pred", []any{mustBS("1111")}},
+		{"pred bitstr empty", "0:0 pred", []any{mustBS("")}},
+		{"ulp bitstr", "0b0101:4 ulp", []any{mustBS("0001")}},
+		{"ulp bitstr empty", "0:0 ulp", []any{mustBS("1")}},
+		{"succ f32", "2.0 f32 succ", []any{float32(math.Nextafter32(2.0, float32(math.Inf(1))))}},
+		{"pred f32", "2.0 f32 pred", []any{float32(math.Nextafter32(2.0, float32(math.Inf(-1))))}},
+		{"ulp f32", "2.0 f32 ulp", []any{float32(math.Nextafter32(2.0, float32(math.Inf(1))) - 2.0)}},
+		{"succ f64 +0", "0.0 succ", []any{float64(math.SmallestNonzeroFloat64)}},
+		{"succ f64 -0", "-0.0 succ", []any{float64(math.SmallestNonzeroFloat64)}},
+		{"pred f64 +0", "0.0 pred", []any{float64(-math.SmallestNonzeroFloat64)}},
+		{"pred f64 +inf", "1.0 0.0 / pred", []any{float64(math.MaxFloat64)}},
+		{"succ f64 -inf", "-1.0 0.0 / succ", []any{float64(-math.MaxFloat64)}},
+		{"succ int wraps", "i8max after", []any{int8(math.MinInt8)}},
+		{"pred uint wraps", "0 u8 prev", []any{uint8(math.MaxUint8)}},
+		{"pred signed wraps", "i8min before", []any{int8(math.MaxInt8)}},
+		{"ulp i32", "5 i32 ulp", []any{int32(1)}},
+		{"ulp f64", "2.0 ulp", []any{float64(math.Nextafter(2.0, math.Inf(1)) - 2.0)}},
+		{"bs_ucmp diff width", "bs_ucmp(0b0101:4 5)", []any{uint64(0)}},
+		{"bs_ucmp lt", "bs_ucmp(0b10:2 0b0100:4)", []any{int64(-1)}},
+		{"succ nan", "0.0 0.0 / succ", []any{math.NaN()}},
+		{"pred nan", "0.0 0.0 / pred", []any{math.NaN()}},
+		{"ulp nan", "0.0 0.0 / ulp", []any{math.NaN()}},
 	})
+
+	for _, tc := range []struct {
+		name        string
+		script      string
+		expectedErr string
+	}{
+		{"at oob", "0b101:3 4 at", "at_index_out_of_range"},
+		{"at zero oob", "0b101:3 0 at", "at_index_out_of_range"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var stack Stack
+			vars := make(map[string]any)
+			if err := loadStdlib(&stack, vars); err != nil {
+				t.Fatalf("loadStdlib failed: %v", err)
+			}
+			_, err := run(&stack, vars, stringInput(tc.script))
+			assertRunResult(t, &stack, err, nil, tc.expectedErr)
+		})
+	}
 }
 
 func TestBitStringPrint(t *testing.T) {
@@ -723,8 +781,8 @@ func TestTokenize(t *testing.T) {
 		},
 		{
 			name:           "conditional execute operators",
-			script:         "@ @= @! @< @>",
-			expectedTokens: []any{OpCallVar("@"), OpCallVar("@="), OpCallVar("@!"), OpCallVar("@<"), OpCallVar("@>")},
+			script:         "@ @?",
+			expectedTokens: []any{OpCallVar("@"), OpCallVar("@?")},
 		},
 		{
 			name:           "call syntax",
@@ -954,5 +1012,105 @@ func TestFDec(t *testing.T) {
 			_, err := run(&stack, vars, stringInput(tc.script))
 			assertRunResult(t, &stack, err, tc.expectedStack, tc.expectedErr)
 		})
+	}
+}
+
+func TestDecInfEnc(t *testing.T) {
+	runWithStdlib(t, []struct {
+		name          string
+		script        string
+		expectedStack []any
+	}{
+		{"+0", "0.0 decinf_enc", []any{mustBS("10")}},
+		{"-0", "-0.0 decinf_enc", []any{mustBS("01")}},
+		{"+inf", "1.0 0.0 / decinf_enc", []any{mustBS("11")}},
+		{"-inf", "-1.0 0.0 / decinf_enc", []any{mustBS("00")}},
+		{"nan", "0.0 0.0 / decinf_enc", []any{mustBS("111")}},
+		{"1.0", "1.0 decinf_enc", []any{mustBS("101000001")}},
+		{"42", "42 decinf_enc", []any{mustBS("1010101000011001000")}},
+		{"-42", "-42 decinf_enc", []any{mustBS("0001001011100100000")}},
+		{"1.23", "1.23 decinf_enc", []any{mustBS("1010000010011100110")}},
+		{"0.1", "0.1 decinf_enc", []any{mustBS("100100001")}},
+		{"-0.1", "-0.1 decinf_enc", []any{mustBS("001011001")}},
+		{"-9.99", "-9.99 decinf_enc", []any{mustBS("0001100000000001010")}},
+		{"f32 0.3", "0.3 f32 decinf_enc", []any{mustBS("100100011")}},
+	})
+
+	// Verify native BitString lexicographical order across sorted values,
+	// running with pure stdlibScript (no Go fast paths) to test pure-bits end-to-end too.
+	orderedExprs := []string{
+		"-1.0 0.0 /",          // -Inf
+		"f64min",              // ~-1.8e308
+		"-1000.0",             // negative E > 0
+		"-42.0",               // negative integer
+		"-9.99",               // leading zero after 10 - m
+		"-4.1",                // shorter prefix than -4.0999
+		"-4.0999",             // 2-declet extension after -4.1
+		"-1.23",               // negative fractional
+		"-1.001",              // close negative boundary
+		"-1.0",                // exact power of 10 negative
+		"-0.1",                // negative E = -1
+		"-0.01",               // negative E = -2
+		"-0.0000000000000001", // negative tiny
+		"f64minsubnorm !",     // -5e-324
+		"-0.0",                // -0
+		"0.0",                 // +0
+		"f64minsubnorm",       // 5e-324
+		"0.0000000000000001",  // positive tiny
+		"0.01",                // positive E = -2
+		"0.1",                 // positive E = -1
+		"1.0",                 // exact power of 10
+		"1.0001",              // 2 declets
+		"1.001",               // close boundary
+		"1.23",                // 1 declet
+		"4.2",                 // 1 fractional digit
+		"42.0",                // positive E = 1
+		"1000.0",              // positive E = 3
+		"f64max",              // ~1.8e308
+		"1.0 0.0 /",           // +Inf
+		"0.0 0.0 /",           // NaN (sorts after +Inf in Figure 11)
+	}
+
+	encodeAll := func(t *testing.T, withFast bool) []BitString {
+		t.Helper()
+		var stack Stack
+		vars := make(map[string]any)
+		if withFast {
+			if err := loadStdlib(&stack, vars); err != nil {
+				t.Fatalf("loadStdlib failed: %v", err)
+			}
+		} else {
+			if _, err := run(&stack, vars, stringInput(stdlibScript)); err != nil {
+				t.Fatalf("stdlibScript failed: %v", err)
+			}
+		}
+		out := make([]BitString, len(orderedExprs))
+		for i, expr := range orderedExprs {
+			stack.s = nil
+			if _, err := run(&stack, vars, stringInput(expr+" decinf_enc")); err != nil {
+				t.Fatalf("encode(%q) failed: %v", expr, err)
+			}
+			if stack.Len() != 1 {
+				t.Fatalf("encode(%q) stack len = %d, want 1", expr, stack.Len())
+			}
+			bs, ok := stack.Top().(BitString)
+			if !ok {
+				t.Fatalf("encode(%q) got %T, want BitString", expr, stack.Top())
+			}
+			out[i] = bs
+		}
+		return out
+	}
+
+	fastEnc := encodeAll(t, true)
+	pureEnc := encodeAll(t, false)
+	for i := range orderedExprs {
+		if !fastEnc[i].Equals(pureEnc[i]) {
+			t.Fatalf("%q mismatch: fast=%s pure=%s", orderedExprs[i], fastEnc[i].Short(), pureEnc[i].Short())
+		}
+		if i > 0 && fastEnc[i-1].OpLt(fastEnc[i]).Uint() != 1 {
+			t.Fatalf("order violated for %q (%s) < %q (%s)",
+				orderedExprs[i-1], fastEnc[i-1].Short(), orderedExprs[i], fastEnc[i].Short())
+		}
 	}
 }

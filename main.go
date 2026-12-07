@@ -70,19 +70,12 @@ const (
 	OpConcat
 	OpSlice
 	OpSliceHigh
-	OpAt
 	OpZext
 	OpSext
-	OpSucc
-	OpPred
-	OpUlp
 	OpFDec
 	OpDump
 	OpPrint
 	OpList
-	OpDup
-	OpSwap
-	OpDrop
 	// Fast stdlib overrides injected at startup when stdlib is loaded
 	OpPopCount
 	OpBitLen
@@ -101,10 +94,7 @@ const (
 	OpExecute
 	OpStartCall
 	OpEndCall
-	OpExecuteEq
-	OpExecuteNe
-	OpExecuteLt
-	OpExecuteGt
+	OpExecuteIf
 )
 
 var coreBuiltins = map[string]any{
@@ -137,27 +127,16 @@ var coreBuiltins = map[string]any{
 	"u64":   OpU64,
 	"bits":  OpBits,
 	"fbits": OpFloatFromBits,
-	"bstr":  OpBitStr,
+	"len":   OpLen,
 	"slice": OpSlice,
-	"at":    OpAt,
 	"zext":  OpZext,
 	"sext":  OpSext,
-	"succ":  OpSucc,
-	"pred":  OpPred,
-	"ulp":   OpUlp,
 	"f32":   OpF32,
 	"f64":   OpF64,
-	"drop":  OpDrop,
-	"dup":   OpDup,
-	"swap":  OpSwap,
 	"print": OpPrint,
 	"dump":  OpDump,
 	"list":  OpList,
-	"len":   OpLen,
-	"@=":    OpExecuteEq,
-	"@!":    OpExecuteNe,
-	"@<":    OpExecuteLt,
-	"@>":    OpExecuteGt,
+	"@?":    OpExecuteIf,
 	"@":     OpExecute,
 }
 
@@ -178,7 +157,9 @@ var stdlibFastBuiltins = map[string]any{
 }
 
 var builtinScope = &Scope{vars: coreBuiltins}
-var opNames = map[Op]string{}
+var opNames = map[Op]string{
+	OpBitStr: "::",
+}
 
 func init() {
 	for name, v := range coreBuiltins {
@@ -766,12 +747,13 @@ func dispatchUnaryOp[R any](stack *Stack, op string, numFn func(Num) Num, bsFn f
 	}
 }
 
-func popConditionSign(stack *Stack) float64 {
+func popConditionTruthy(stack *Stack) bool {
+	zero := Num{uint64(0), false}
 	switch x := stack.Pop().(type) {
 	case Num:
-		return x.AsFloat()
+		return x.OpNe(zero).AsUint() != 0
 	case BitString:
-		return float64(x.bits.Sign())
+		return x.bits.Sign() != 0
 	default:
 		panic(fmt.Sprintf("unsupported condition operand: %T", x))
 	}
@@ -892,10 +874,6 @@ func runOp(v Op, stack *Stack, callStack *CallStack, callTargets *[]any) bool {
 		n := stack.PopNum()
 		bs := stack.PopAsBitStr("::")
 		stack.Push(bs.OpSlice(bs.Len(), int(n.AsInt())))
-	case OpAt:
-		i := stack.PopNum()
-		bs := stack.PopAsBitStr("at")
-		stack.Push(bs.OpAt(int(i.AsInt())))
 	case OpZext:
 		w := stack.PopNum()
 		bs := stack.PopAsBitStr("zext")
@@ -904,12 +882,6 @@ func runOp(v Op, stack *Stack, callStack *CallStack, callTargets *[]any) bool {
 		w := stack.PopNum()
 		bs := stack.PopBitStr()
 		stack.Push(bs.OpSext(int(w.AsInt())))
-	case OpSucc:
-		dispatchUnaryOp(stack, "succ", Num.OpSucc, BitString.OpSucc)
-	case OpPred:
-		dispatchUnaryOp(stack, "pred", Num.OpPred, BitString.OpPred)
-	case OpUlp:
-		dispatchUnaryOp(stack, "ulp", Num.OpUlp, BitString.OpUlp)
 	case OpFDec:
 		s, e, m := stack.PopNum().OpFDec()
 		stack.Push(s)
@@ -954,22 +926,6 @@ func runOp(v Op, stack *Stack, callStack *CallStack, callTargets *[]any) bool {
 	case OpDump:
 		fmt.Println(stack.Dump())
 		printed = true
-	// Stack manipulation
-	case OpDrop:
-		if stack.Empty() {
-			fmt.Println("(empty)")
-		} else {
-			stack.Pop()
-		}
-	case OpSwap:
-		x := stack.Pop()
-		y := stack.Pop()
-		stack.Push(x)
-		stack.Push(y)
-	case OpDup:
-		x := stack.Pop()
-		stack.Push(x)
-		stack.Push(x)
 	case OpStartBlock:
 		stack.Push(&Block{})
 	case OpExecute:
@@ -983,24 +939,9 @@ func runOp(v Op, stack *Stack, callStack *CallStack, callTargets *[]any) bool {
 		target := (*callTargets)[len(*callTargets)-1]
 		*callTargets = (*callTargets)[:len(*callTargets)-1]
 		printed = execCallable(target, stack, callStack, callTargets)
-	case OpExecuteEq:
+	case OpExecuteIf:
 		target := stack.PopCallable()
-		if popConditionSign(stack) == 0 {
-			printed = execCallable(target, stack, callStack, callTargets)
-		}
-	case OpExecuteNe:
-		target := stack.PopCallable()
-		if popConditionSign(stack) != 0 {
-			printed = execCallable(target, stack, callStack, callTargets)
-		}
-	case OpExecuteLt:
-		target := stack.PopCallable()
-		if popConditionSign(stack) < 0 {
-			printed = execCallable(target, stack, callStack, callTargets)
-		}
-	case OpExecuteGt:
-		target := stack.PopCallable()
-		if popConditionSign(stack) > 0 {
+		if popConditionTruthy(stack) {
 			printed = execCallable(target, stack, callStack, callTargets)
 		}
 	}

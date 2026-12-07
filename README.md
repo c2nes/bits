@@ -148,10 +148,10 @@ Arbitrary-width bit sequences (`bitstr[N]`, displayed MSB-to-LSB left-to-right, 
 ```
 
 - Bitwise `&`, `|`, `^` and slicing (`:N`, `:hi:len` / `slice`) implicitly zero-pad above the MSB when widening (`:hi:len` requires `len <= hi`, while `::N` requires `N <= len(x)`).
-- Arithmetic (`+`, `-`, `*`, `/`, `**`, `!`, `succ`, `pred`, `ulp`) and comparisons (`<`, `<=`, `>`, `>=`) work on `bitstr` values and mixed `bitstr`/`Num` operands. Result width is `max(input widths, result.BitLen())` (wrapping negative `-` / `!` / `pred` two's-complement to `max(input widths)`), and untyped non-float numbers convert via `bstr`/`::` at their minimal bit length `max(BitLen(), 1)` while typed numbers keep their explicit width.
+- Arithmetic (`+`, `-`, `*`, `/`, `**`, `!`, `succ`, `pred`, `ulp`) works on `bitstr` values and mixed `bitstr`/`Num` operands. Result width is `max(input widths, result.BitLen())` (wrapping negative `-` / `!` / `pred` two's-complement to `max(input widths)`), and untyped non-float numbers convert via `bstr`/`::` at their minimal bit length `max(BitLen(), 1)` while typed numbers keep their explicit width.
 - Non-negative binary (`0b...`), hex (`0x...`), and decimal integer literals overflowing 64 bits automatically become `bitstr[N]` values instead of failing or truncating.
-- `==`, `!=` require both matching width and bits.
-- `~`, `<<`, `>>` preserve the bit string's width.
+- Comparisons (`==`, `!=`, `<`, `<=`, `>`, `>=`) compare bit strings MSB-first lexicographically, breaking prefix ties by shorter length (`0b10:2 < 0b100:3`). Use `bs_ucmp` in `stdlib.bits` for zero-left-padded unsigned numeric comparison across mismatched widths.
+- `~` preserves the bit string's width; on bit strings `<<` zero-pads and increases width by `n`, while `>>` drops the lowest `n` bits.
 - `i8`–`i64` sign-extend (or truncate), `u8`–`u64` zero-extend/truncate, and `fbits` reinterprets 32- or 64-bit bit strings as floats.
 
 ## Variables and blocks
@@ -163,7 +163,7 @@ Builtins and user definitions share the same lexical namespace. Identifiers may 
 - `name` invokes `name` if it is a block or builtin, or pushes its value onto the stack if it is a number or bit string.
 - `$name` pushes the value of `name` directly onto the stack without invoking it (Lisp-style quoting for blocks and builtins, e.g. `$+` or `$dup`).
 - `@(args)` and `name(args)` pop/look up the callable, evaluate `args` left-to-right onto the stack, and invoke it (equivalent to `args { ... } @` / `args name`).
-- `{ ... }` defines a block closure capturing its enclosing lexical scope without executing it yet. Tail calls (`@`, `)`, `@=`, `@!`, `@<`, `@>`, or tail `name`) reuse the current call frame.
+- `{ ... }` defines a block closure capturing its enclosing lexical scope without executing it yet. Tail calls (`@`, `)`, `@?`, or tail `name`) reuse the current call frame.
 
 ### Builtin variables
 
@@ -207,8 +207,8 @@ Defined in [stdlib.bits](stdlib.bits):
 
 | Command | Aliases         | Description                                                           |
 | ------- | --------------- | --------------------------------------------------------------------- |
-| `<<`    |                 | Left shift. For floats interpreted as multiplication by a power of 2. |
-| `>>`    |                 | Right shift. For floats interpreted as division by a power of 2.      |
+| `<<`    |                 | Left shift (floats: multiply by $2^n$; `bitstr`: zero-pads and widens by `n`). |
+| `>>`    |                 | Right shift (floats: divide by $2^n$; `bitstr`: drops the low `n` bits).      |
 | `==`    |                 | Equal (`1` if true, `0` if false).                                    |
 | `!=`    |                 | Not equal (`1` if true, `0` if false).                                |
 | `<`     |                 | Less than (`1` if true, `0` if false).                                |
@@ -238,18 +238,11 @@ Defined in [stdlib.bits](stdlib.bits):
 | `f64`   |                 | Convert to 64 bit float.                                              |
 | `bits`  |                 | Convert input to bits (`Num` stays unsigned `Num`).                   |
 | `fbits` | `floatfrombits` | Convert bit input (`Num` or 32/64-bit `bitstr`) to a float.           |
-| `bstr`  | `::`             | Convert a `Num` to a `bitstr` of its bit width (`:: N` is `bstr` then `N`). |
-| `len`   |                  | Bit width of a `bitstr` as `uint64`.                                        |
-| `slice` | `::N`, `:hi:len` | `x hi n slice`: extract `n` bits from 1-based LSB index `hi` down (`::N` = high `N`). |
-| `at`    |                  | `x i at`: get bit at 1-based LSB index `i` (`0` or `1`).                    |
-| `zext`  | `:N`             | `bs w zext`: zero-extend or truncate `bs` (low `w` bits) to `w` bits.       |
+| `::`    | `bstr`          | Convert input to `bitstr` (`:: N` extracts high `N` bits; `bstr` in `stdlib.bits`). |
+| `len`   |                 | Bit width of a `bitstr` as `uint64`.                                  |
+| `slice` | `::N`, `:hi:len`| `x hi n slice`: extract `n` bits from 1-based LSB index `hi` down (`::N` = high `N`). |
+| `zext`  | `:N`            | `bs w zext`: zero-extend or truncate `bs` (low `w` bits) to `w` bits. |
 | `sext`  |                 | `bs w sext`: sign-extend or truncate `bs` to `w` bits.                |
-| `succ`  | `after`, `next` | Next representable value toward +inf.                                 |
-| `pred`  | `before`, `prev`| Previous representable value toward -inf.                             |
-| `ulp`   |                 | Unit in the last place (`1` for integers).                            |
-| `drop`  |                 | Drop the entry at the top of the stack.                               |
-| `dup`   | `.`             | Duplicate the entry at the top of the stack.                          |
-| `swap`  | `%`             | Swap the two elements at the top of the stack.                        |
 | `print` | `p`             | Concisely print the value at the top of the stack.                    |
 | `dump`  | `d`             | Verbosely print all values in the stack.                              |
 | `list`  | `ls`, `l`       | Concisely print all values in the stack.                              |
@@ -257,10 +250,7 @@ Defined in [stdlib.bits](stdlib.bits):
 | `}`     |                 | End a block.                                                          |
 | `@`     | `call`          | Pop and execute a callable (`*Block` or builtin).                     |
 | `@(...)`|                 | Pop a callable, evaluate `...` onto the stack, and invoke it.         |
-| `@=`    |                 | Pop callable and number; execute if number `== 0`.                    |
-| `@!`    |                 | Pop callable and number; execute if number `!= 0`.                    |
-| `@<`    |                 | Pop callable and number; execute if number `< 0`.                     |
-| `@>`    |                 | Pop callable and number; execute if number `> 0`.                     |
+| `@?`    |                 | Pop callable and value; execute if non-zero (for `bitstr`, any bit set). |
 
 ## Standard library (`stdlib.bits`)
 
@@ -268,9 +258,13 @@ Defined in [stdlib.bits](stdlib.bits):
 
 | Function    | Stack / Arguments       | Description                                                         |
 | ----------- | ----------------------- | ------------------------------------------------------------------- |
+| `@!`        | `x { block } @! `       | Execute `block` if `x` is falsy (`0` or all-zero `bitstr`).         |
 | `do_n`      | `n { block } do_n`      | Execute `block` `n` times.                                          |
 | `while`     | `{ cond } { block } while` | Execute `block` repeatedly while `cond` is non-zero.             |
-| `ifelse`    | `c { t } { e } ifelse`  | Execute `t` if `c != 0`, otherwise execute `e`.                     |
+| `ifelse`    | `c { t } { e } ifelse`  | Execute `t` if `c` is truthy, otherwise execute `e`.                |
+| `drop`      | `x drop`                | Drop the top item from the stack.                                   |
+| `dup`       | `x dup` / `x .`         | Duplicate the top item on the stack.                                |
+| `swap`      | `a b swap` / `a b %`    | Swap the top two items on the stack.                                |
 | `over`      | `a b over`              | Duplicate the second item onto the top (`a b a`).                   |
 | `rot`       | `a b c rot`             | Rotate the top three items left (`b c a`).                          |
 | `nip`       | `a b nip`               | Drop the second item (`b`).                                         |
@@ -287,6 +281,7 @@ Defined in [stdlib.bits](stdlib.bits):
 | `mod`       | `a b mod`               | Remainder of integer division `a / b`.                              |
 | `gcd`       | `a b gcd`               | Greatest common divisor of `a` and `b`.                             |
 | `fact`      | `n fact`                | Factorial `n!`.                                                     |
+| `bs_ucmp`   | `a b bs_ucmp`           | Unsigned numeric comparison across bit strings (`-1`, `0`, `1`).    |
 | `popcount`  | `x popcount`            | Count set bits in `x`.                                              |
 | `parity`    | `x parity`              | `1` if `popcount(x)` is odd, `0` if even.                           |
 | `mask`      | `n mask`                | Bitmask with the lowest `n` bits set.                               |
@@ -309,8 +304,16 @@ Defined in [stdlib.bits](stdlib.bits):
 | `brotl`     | `bs k brotl`            | Rotate `bitstr` `bs` left by `k` bits.                              |
 | `brotr`     | `bs k brotr`            | Rotate `bitstr` `bs` right by `k` bits.                             |
 | `bbitrev`   | `bs bbitrev`            | Reverse all bits in `bitstr` `bs`.                                  |
+| `bstr`      | `x bstr`                | Convert input to `bitstr` (alias for `::`).                         |
+| `at`        | `x i at`                | Get bit at 1-based LSB index `i` (`0` or `1`).                      |
+| `is_bitstr` | `x is_bitstr`           | `1` if `x` is a `bitstr`, `0` otherwise.                            |
+| `is_float`  | `x is_float`            | `1` if `x` is `float32` or `float64`, `0` otherwise.                |
+| `succ`      | `x succ` (`after`, `next`) | Next representable value toward +inf.                            |
+| `pred`      | `x pred` (`before`, `prev`) | Previous representable value toward -inf.                       |
+| `ulp`       | `x ulp`                 | Unit in the last place (`1` for integers and bit strings).          |
 | `f32parts`  | `x f32parts`            | Split `float32` into `(sign[1], exp[8], man[23])` bit strings.      |
 | `f32join`   | `s e m f32join`         | Assemble `(sign, exp, man)` bit strings into a `float32`.           |
 | `f64parts`  | `x f64parts`            | Split `float64` into `(sign[1], exp[11], man[52])` bit strings.     |
 | `f64join`   | `s e m f64join`         | Assemble `(sign, exp, man)` bit strings into a `float64`.           |
 | `fdec`      | `x fdec`                | Split finite float into shortest round-trip `(sign, exp10, mantissa)`.|
+| `decinf_enc`| `x decinf_enc`          | Encode float/int into order-preserving `decimalInfinite` bit string.|
