@@ -4,10 +4,10 @@
 { :=dropped }:=drop
 
 // dup(x): duplicate the top item on the stack
-{ :=x $x $x }:=dup
+{ :=x 'x 'x }:=dup
 
 // swap(a, b): swap the top two items on the stack
-{ :=(a b) $b $a }:=swap
+{ :=(a b) 'b 'a }:=swap
 
 // bstr(x): convert input to bitstring (alias for ::)
 { :: }:=bstr
@@ -21,14 +21,14 @@
 
 // --- Aliases & Constants ---
 
-$dup           :=.
-$print         :=p
-$dump          :=d
-$list          :=ls
-$list          :=l
-$@             :=call
-$fbits         :=floatfrombits
-$%             :=mod
+'dup           :=.
+'print         :=p
+'dump          :=d
+'list          :=ls
+'list          :=l
+'@             :=call
+'fbits         :=floatfrombits
+'%             :=mod
 
 0 u64                    :=u64min
 0 u64 ~                  :=u64max
@@ -62,7 +62,7 @@ $%             :=mod
   1 swap { drop 0 } @?
 }:=!
 
-$!             :=not
+'!             :=not
 
 // @!(cond, fn): execute `fn` if `cond` is falsy (0 or all-zero bitstr)
 {
@@ -90,8 +90,8 @@ $!             :=not
 // ifelse(cond, then, else): execute `then` if `cond` is truthy, otherwise `else`
 {
   :=(cond then else)
-  cond $then @?
-  cond $else @!
+  cond 'then @?
+  cond 'else @!
 }:=ifelse
 
 // --- Type predicates & stepping ---
@@ -110,40 +110,26 @@ $!             :=not
 
 // succ(x): next representable value toward +inf
 {
-  :=x
-  ifelse(is_bitstr(x) {
-    x 1:1 +
+  :=x $^ :=ret
+  is_bitstr(x) { x 1:1 + ret } @?
+  is_float(x) ! { x 1 + ret } @?
+  x x != { x ret } @?
+
+  0 u64 :=sign_mask 0 u64 :=inf_bits 0 u64 :=one_bit 0 u64 :=bv
+  ifelse(x :: len 32 == {
+    0x80000000 u32 =sign_mask
+    0x7f800000 u32 =inf_bits
+    1 u32 =one_bit
+    x bits u32 =bv
   } {
-    ifelse(is_float(x) {
-      ifelse(x x != {
-        x
-      } {
-        0 u64 :=sign_mask 0 u64 :=inf_bits 0 u64 :=one_bit 0 u64 :=bv
-        ifelse(x :: len 32 == {
-          0x80000000 u32 =sign_mask
-          0x7f800000 u32 =inf_bits
-          1 u32 =one_bit
-          x bits u32 =bv
-        } {
-          0x8000000000000000 u64 =sign_mask
-          0x7ff0000000000000 u64 =inf_bits
-          1 u64 =one_bit
-          x bits u64 =bv
-        })
-        ifelse(bv inf_bits == {
-          x
-        } {
-          ifelse(bv sign_mask ~ & 0 == {
-            one_bit fbits
-          } {
-            ifelse(bv sign_mask & 0 == { bv 1 + } { bv 1 - }) fbits
-          })
-        })
-      })
-    } {
-      x 1 +
-    })
+    0x8000000000000000 u64 =sign_mask
+    0x7ff0000000000000 u64 =inf_bits
+    1 u64 =one_bit
+    x bits u64 =bv
   })
+  bv inf_bits == { x ret } @?
+  bv sign_mask ~ & 0 == { one_bit fbits ret } @?
+  ifelse(bv sign_mask & 0 == { bv 1 + } { bv 1 - }) fbits
 }:=succ
 
 // pred(x): previous representable value toward -inf
@@ -170,23 +156,23 @@ $!             :=not
   })
 }:=ulp
 
-$succ          :=after
-$succ          :=next
-$pred          :=before
-$pred          :=prev
+'succ          :=after
+'succ          :=next
+'pred          :=before
+'pred          :=prev
 
 // --- Stack manipulation ---
 
 // over(a, b): duplicate the second item on the stack onto the top
 {
   :=(a b)
-  $a $b $a
+  'a 'b 'a
 }:=over
 
 // rot(a, b, c): rotate the top three stack items left (a b c -> b c a)
 {
   :=(a b c)
-  $b $c $a
+  'b 'c 'a
 }:=rot
 
 // nip(a, b): drop the second item on the stack
@@ -215,12 +201,12 @@ $pred          :=prev
 
 // sum(): sum all values in the stack (0 if empty)
 {
-  reduce(0 $+)
+  reduce(0 '+)
 }:=sum
 
 // prod(): multiply all values in the stack (1 if empty)
 {
-  reduce(1 $*)
+  reduce(1 '*)
 }:=prod
 
 // avg(): arithmetic mean of all values in the stack (0 if empty)
@@ -356,7 +342,7 @@ $pred          :=prev
   x 32 << x 32 >> |
 }:=bswap64
 
-$bswap64 :=bswap
+'bswap64 :=bswap
 
 // bitrev(x): reverse all 64 bits
 {
@@ -430,28 +416,22 @@ $bswap64 :=bswap
 
 // brotl(bs, k): rotate bitstring bs left by k bits
 {
-  :=(bs k)
+  :=(bs k) $^ :=ret
   bs len :=w
-  ifelse(w {
-    mod(k w) =k
-    k 0 < { k w + =k } @?
-    lo(bs w k -) hi(bs k) ++
-  } {
-    bs
-  })
+  w ! { bs ret } @?
+  mod(k w) =k
+  k 0 < { k w + =k } @?
+  lo(bs w k -) hi(bs k) ++
 }:=brotl
 
 // brotr(bs, k): rotate bitstring bs right by k bits
 {
-  :=(bs k)
+  :=(bs k) $^ :=ret
   bs len :=w
-  ifelse(w {
-    mod(k w) =k
-    k 0 < { k w + =k } @?
-    brotl(bs w k -)
-  } {
-    bs
-  })
+  w ! { bs ret } @?
+  mod(k w) =k
+  k 0 < { k w + =k } @?
+  brotl(bs w k -)
 }:=brotr
 
 // bbitrev(bs): reverse all bits in bitstring bs
@@ -495,7 +475,7 @@ $bswap64 :=bswap
 
 // fdec(x): decompose finite float into shortest round-trip (sign, exp10, mantissa)
 {
-  :=val
+  :=val $^ :=ret
   0 :=sign_bs 0 :=exp_bs 0 :=man_bs
   0 i64 :=mbits 0 i64 :=bias 0 :=inf_exp
   ifelse(val :: len 32 == val ulp 1 != & {
@@ -515,94 +495,92 @@ $bswap64 :=bswap
   man_bs u64 :=man_v
   exp_bs u64 :=exp_v
 
-  ifelse(exp_v 0 == man_v 0 == & {
-    sign_i 0 i64 0 u64
+  exp_v 0 == man_v 0 == & { sign_i 0 i64 0 u64 ret } @?
+
+  0:0 :=sig
+  0 i64 :=eb
+  ifelse(exp_v 0 > {
+    0b1:1 man_bs ++ =sig
+    exp_v i64 bias - mbits - 1 i64 + =eb
   } {
-    0:0 :=sig
-    0 i64 :=eb
-    ifelse(exp_v 0 > {
-      0b1:1 man_bs ++ =sig
-      exp_v i64 bias - mbits - 1 i64 + =eb
-    } {
-      man_bs =sig
-      1 i64 bias - mbits - 1 i64 + =eb
-    })
-
-    ifelse(man_v 0 == exp_v 1 > & { 1 i64 } { 0 i64 }) :=unequal
-    ifelse(unequal { 2:2 } { 1:1 }) :=factor
-    0:0 :=mm
-    0:0 :=mp
-    0:0 :=s
-    ifelse(eb 0 i64 >= {
-      2:2 eb u64 ** =mm
-      mm factor * =mp
-      2:2 factor * =s
-    } {
-      1:1 =mm
-      factor =mp
-      2:2 0 i64 eb - 1 i64 + unequal + u64 ** =s
-    })
-    sig mp * 2:2 * :=r
-
-    eb sig len i64 + sig bclz i64 - 1 i64 - 30103 i64 * 100000 i64 / :=k
-    k 0 i64 > {
-      10:4 k u64 ** :=p10
-      s p10 * =s
-    } @?
-    k 0 i64 < {
-      10:4 0 i64 k - u64 ** :=p10
-      r p10 * =r
-      mp p10 * =mp
-      mm p10 * =mm
-    } @?
-
-    sig 1 at 0 == :=even
-    while({ ifelse(even { bs_ucmp(r mp + s) 0 i64 >= } { bs_ucmp(r mp + s) 0 i64 > }) } {
-      k 1 i64 + =k
-      s 10:4 * =s
-    })
-    while({ ifelse(even { bs_ucmp(r mp + 10:4 * s) 0 i64 < } { bs_ucmp(r mp + 10:4 * s) 0 i64 <= }) } {
-      k 1 i64 - =k
-      r 10:4 * =r
-      mp 10:4 * =mp
-      mm 10:4 * =mm
-    })
-
-    0 u64 :=man
-    1 :=going
-    while({ going } {
-      k 1 i64 - =k
-      r 10:4 * =r
-      mp 10:4 * =mp
-      mm 10:4 * =mm
-      r s / u64 :=q
-      r q s * - =r
-
-      ifelse(even { bs_ucmp(r mm) 0 i64 <= } { bs_ucmp(r mm) 0 i64 < }) :=low
-      ifelse(even { bs_ucmp(r mp + s) 0 i64 >= } { bs_ucmp(r mp + s) 0 i64 > }) :=high
-
-      ifelse(low high | {
-        0 =going
-        q :=digit
-        ifelse(low high & {
-          r 2:2 * :=r2
-          bs_ucmp(r2 s) 0 i64 > { q 1 u64 + =digit } @?
-          bs_ucmp(r2 s) 0 i64 == { q 1 u64 & { q 1 u64 + =digit } @? } @?
-        } {
-          high { q 1 u64 + =digit } @?
-        })
-        man 10 u64 * digit + =man
-      } {
-        man 10 u64 * q + =man
-      })
-    })
-
-    while({ man 0 u64 > mod(man 10 u64) 0 == & } {
-      man 10 u64 / =man
-      k 1 i64 + =k
-    })
-    sign_i k man
+    man_bs =sig
+    1 i64 bias - mbits - 1 i64 + =eb
   })
+
+  ifelse(man_v 0 == exp_v 1 > & { 1 i64 } { 0 i64 }) :=unequal
+  ifelse(unequal { 2:2 } { 1:1 }) :=factor
+  0:0 :=mm
+  0:0 :=mp
+  0:0 :=s
+  ifelse(eb 0 i64 >= {
+    2:2 eb u64 ** =mm
+    mm factor * =mp
+    2:2 factor * =s
+  } {
+    1:1 =mm
+    factor =mp
+    2:2 0 i64 eb - 1 i64 + unequal + u64 ** =s
+  })
+  sig mp * 2:2 * :=r
+
+  eb sig len i64 + sig bclz i64 - 1 i64 - 30103 i64 * 100000 i64 / :=k
+  k 0 i64 > {
+    10:4 k u64 ** :=p10
+    s p10 * =s
+  } @?
+  k 0 i64 < {
+    10:4 0 i64 k - u64 ** :=p10
+    r p10 * =r
+    mp p10 * =mp
+    mm p10 * =mm
+  } @?
+
+  sig 1 at 0 == :=even
+  while({ ifelse(even { bs_ucmp(r mp + s) 0 i64 >= } { bs_ucmp(r mp + s) 0 i64 > }) } {
+    k 1 i64 + =k
+    s 10:4 * =s
+  })
+  while({ ifelse(even { bs_ucmp(r mp + 10:4 * s) 0 i64 < } { bs_ucmp(r mp + 10:4 * s) 0 i64 <= }) } {
+    k 1 i64 - =k
+    r 10:4 * =r
+    mp 10:4 * =mp
+    mm 10:4 * =mm
+  })
+
+  0 u64 :=man
+  1 :=going
+  while({ going } {
+    k 1 i64 - =k
+    r 10:4 * =r
+    mp 10:4 * =mp
+    mm 10:4 * =mm
+    r s / u64 :=q
+    r q s * - =r
+
+    ifelse(even { bs_ucmp(r mm) 0 i64 <= } { bs_ucmp(r mm) 0 i64 < }) :=low
+    ifelse(even { bs_ucmp(r mp + s) 0 i64 >= } { bs_ucmp(r mp + s) 0 i64 > }) :=high
+
+    ifelse(low high | {
+      0 =going
+      q :=digit
+      ifelse(low high & {
+        r 2:2 * :=r2
+        bs_ucmp(r2 s) 0 i64 > { q 1 u64 + =digit } @?
+        bs_ucmp(r2 s) 0 i64 == { q 1 u64 & { q 1 u64 + =digit } @? } @?
+      } {
+        high { q 1 u64 + =digit } @?
+      })
+      man 10 u64 * digit + =man
+    } {
+      man 10 u64 * q + =man
+    })
+  })
+
+  while({ man 0 u64 > mod(man 10 u64) 0 == & } {
+    man 10 u64 / =man
+    k 1 i64 + =k
+  })
+  sign_i k man
 }:=fdec
 
 // decinf_enc(x): encode float or int in pure bits using the decimalInfinite STEM format
@@ -705,10 +683,8 @@ $bswap64 :=bswap
     encode_mantissa(neg man nd) ++
   }:=encode_finite
 
+  $^ :=ret
   classify_float(val) :=(is_neg is_inf_nan man_nz is_zero)
-  ifelse(is_inf_nan is_zero | {
-    encode_special(is_neg is_inf_nan man_nz)
-  } {
-    encode_finite(val)
-  })
+  is_inf_nan is_zero | { encode_special(is_neg is_inf_nan man_nz) ret } @?
+  encode_finite(val)
 }:=decinf_enc

@@ -161,7 +161,7 @@ Builtins and user definitions share the same lexical namespace. Identifiers may 
 - `:=name` pops the top of the stack and declares (or redeclares) `name` in the current lexical scope. `:=(a b ...)` destructures multiple stack items in push order (`a` receives the deepest, rightmost name receives the top).
 - `=name` pops the top of the stack and updates an existing `name` in the nearest enclosing lexical scope (errors if undeclared). `=(a b ...)` updates multiple variables in push order.
 - `name` invokes `name` if it is a block or builtin, or pushes its value onto the stack if it is a number or bit string.
-- `$name` pushes the value of `name` directly onto the stack without invoking it (Lisp-style quoting for blocks and builtins, e.g. `$+` or `$dup`).
+- `'name` pushes the value of `name` directly onto the stack without invoking it (Lisp-style quoting for blocks and builtins, e.g. `'+` or `'dup`).
 - `@(args)` and `name(args)` pop/look up the callable, evaluate `args` left-to-right onto the stack, and invoke it (equivalent to `args { ... } @` / `args name`).
 - `{ ... }` defines a block closure capturing its enclosing lexical scope without executing it yet. Tail calls (`@`, `)`, `@?`, or tail `name`) reuse the current call frame.
 
@@ -170,7 +170,8 @@ Builtins and user definitions share the same lexical namespace. Identifiers may 
 | Variable | Aliases | Description |
 | -------- | ------- | ----------- |
 | `$#`     |         | Current stack depth (as an untyped `uint64`). |
-| `$_`     | `$this` | The currently executing block (for anonymous recursion). |
+| `$_`     |         | The currently executing block (for anonymous recursion). |
+| `$^`     |         | Return handle for the currently executing block (save as `$^ :=ret` to unwind nested `@?`/`while`). |
 
 ## Constants
 

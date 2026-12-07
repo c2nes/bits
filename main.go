@@ -32,6 +32,7 @@ type OpDeclVar string
 type OpSetVar string
 type OpUseVar string
 type OpCallVar string
+type OpBuiltinVar byte
 type Op int
 
 const (
@@ -477,15 +478,22 @@ func popToken(script string) (any, string, error) {
 		return OpBitStr, script[2:], nil
 	}
 
-	if strings.HasPrefix(script, "$") {
-		if len(script) > 1 && script[1] == '#' {
-			return OpUseVar("#"), script[2:], nil
-		}
+	if strings.HasPrefix(script, "'") {
 		name := scanIdent(script[1:])
 		if name == "" {
 			return syntaxError(script)
 		}
 		return OpUseVar(name), script[1+len(name):], nil
+	}
+
+	if strings.HasPrefix(script, "$") {
+		if len(script) > 1 && hasTokenBoundary(script, 2) {
+			switch script[1] {
+			case '#', '_', '^':
+				return OpBuiltinVar(script[1]), script[2:], nil
+			}
+		}
+		return syntaxError(script)
 	}
 
 	switch {
@@ -579,7 +587,7 @@ func (s *Stack) PopAsBitStr(op string) BitString {
 func (s *Stack) PopCallable() any {
 	v := s.Pop()
 	switch v.(type) {
-	case *Block, Op:
+	case *Block, Op, *ReturnTarget:
 		return v
 	default:
 		panic(fmt.Sprintf("not callable: %T", v))
@@ -610,6 +618,8 @@ func formatShort(v any) string {
 		return x.Short()
 	case Op:
 		return fmt.Sprintf("%s (builtin)", x)
+	case *ReturnTarget:
+		return "(return)"
 	default:
 		return fmt.Sprintf("%v (%T)", x, x)
 	}
@@ -667,11 +677,22 @@ type Scope struct {
 	parent *Scope
 }
 
+type ReturnTarget struct {
+	active bool
+}
+
+func (r *ReturnTarget) String() string {
+	return "(return)"
+}
+
 type Frame struct {
-	code  []any
-	pos   int
-	scope *Scope
-	block *Block
+	code       []any
+	pos        int
+	scope      *Scope
+	block      *Block
+	ret        *ReturnTarget
+	retTargets []*ReturnTarget
+	callDepth  int
 }
 
 type CallStack struct {
@@ -683,20 +704,47 @@ func (s *CallStack) CurrentScope() *Scope {
 	return s.frames[len(s.frames)-1].scope
 }
 
-func (s *CallStack) PushFrame(block *Block) {
+func (s *CallStack) deactivateFrame(f *Frame) {
+	for _, t := range f.retTargets {
+		t.active = false
+	}
+}
+
+func (s *CallStack) PushFrame(block *Block, callDepth int) {
 	scope := &Scope{parent: block.env}
 	if len(s.frames) > 1 {
 		top := s.frames[len(s.frames)-1]
 		if top.pos == len(top.code) {
-			// Tail call optimization. Re-use current top frame.
+			// Tail call optimization. Re-use current top frame while preserving its return targets.
 			top.pos = 0
 			top.code = block.body
 			top.scope = scope
 			top.block = block
+			top.ret = nil
 			return
 		}
 	}
-	s.frames = append(s.frames, &Frame{block.body, 0, scope, block})
+	s.frames = append(s.frames, &Frame{code: block.body, scope: scope, block: block, callDepth: callDepth})
+}
+
+func (s *CallStack) ReturnTo(target *ReturnTarget, callTargets *[]any) {
+	if !target.active {
+		panic("return target is no longer active")
+	}
+	for i := len(s.frames) - 1; i >= 1; i-- {
+		f := s.frames[i]
+		for _, t := range f.retTargets {
+			if t == target {
+				for j := len(s.frames) - 1; j >= i; j-- {
+					s.deactivateFrame(s.frames[j])
+				}
+				*callTargets = (*callTargets)[:f.callDepth]
+				s.frames = s.frames[:i]
+				return
+			}
+		}
+	}
+	panic("return target not on call stack")
 }
 
 func (s *CallStack) Return() {
@@ -716,6 +764,7 @@ func (s *CallStack) NextToken() any {
 	for {
 		top := s.frames[len(s.frames)-1]
 		if top.pos == len(top.code) {
+			s.deactivateFrame(top)
 			s.frames = s.frames[:len(s.frames)-1]
 			continue
 		}
@@ -751,13 +800,31 @@ func (s *CallStack) GetVar(name string) any {
 			return val
 		}
 	}
-	if (name == "_" || name == "this") && len(s.frames) > 1 {
-		return top.block
-	}
-	if name == "#" {
-		return Num{uint64(s.stack.Len()), false}
-	}
 	panic(fmt.Sprintf("no such var: %q", name))
+}
+
+func (s *CallStack) GetBuiltin(b OpBuiltinVar) any {
+	top := s.frames[len(s.frames)-1]
+	switch b {
+	case '#':
+		return Num{uint64(s.stack.Len()), false}
+	case '_':
+		if len(s.frames) <= 1 {
+			panic("$_ used outside block")
+		}
+		return top.block
+	case '^':
+		if len(s.frames) <= 1 {
+			panic("$^ used outside block")
+		}
+		if top.ret == nil {
+			top.ret = &ReturnTarget{active: true}
+			top.retTargets = append(top.retTargets, top.ret)
+		}
+		return top.ret
+	default:
+		panic(fmt.Sprintf("unknown builtin var: $%c", b))
+	}
 }
 
 func dispatchBinaryOp[R any](stack *Stack, op string, numFn func(Num, Num) Num, bsFn func(BitString, BitString) R) {
@@ -798,10 +865,13 @@ func popConditionTruthy(stack *Stack) bool {
 func execCallable(target any, stack *Stack, callStack *CallStack, callTargets *[]any) bool {
 	switch fn := target.(type) {
 	case *Block:
-		callStack.PushFrame(fn)
+		callStack.PushFrame(fn, len(*callTargets))
 		return false
 	case Op:
 		return runOp(fn, stack, callStack, callTargets)
+	case *ReturnTarget:
+		callStack.ReturnTo(fn, callTargets)
+		return false
 	default:
 		panic(fmt.Sprintf("not callable: %T", target))
 	}
@@ -1073,13 +1143,17 @@ func run(stack *Stack, globals map[string]any, input func() (string, error)) (sk
 				callStack.SetVar(string(v), stack.Pop())
 			case OpUseVar:
 				stack.Push(callStack.GetVar(string(v)))
+			case OpBuiltinVar:
+				stack.Push(callStack.GetBuiltin(v))
 			case OpCallVar:
 				val := callStack.GetVar(string(v))
 				switch fn := val.(type) {
 				case *Block:
-					callStack.PushFrame(fn)
+					callStack.PushFrame(fn, len(callTargets))
 				case Op:
 					printed = runOp(fn, stack, callStack, &callTargets)
+				case *ReturnTarget:
+					callStack.ReturnTo(fn, &callTargets)
 				default:
 					stack.Push(val)
 				}
