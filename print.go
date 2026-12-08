@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"math"
 	"math/big"
-	"math/bits"
 	"strconv"
 	"strings"
 )
@@ -114,18 +113,20 @@ func f64Exact(f float64) string {
 	return floatDecimalExact(sign, man, exp)
 }
 
-func binSigFigs(n uint64) int {
-	if n == 0 {
+func binSigFigsBig(n *big.Int) int {
+	if n.Sign() == 0 {
 		return 0
 	}
-	return bits.Len64(n) - bits.TrailingZeros64(n)
+	mag := new(big.Int).Abs(n)
+	return mag.BitLen() - int(mag.TrailingZeroBits())
 }
 
-func decSigFigs(n uint64) int {
-	if n == 0 {
+func decSigFigsBig(n *big.Int) int {
+	if n.Sign() == 0 {
 		return 0
 	}
-	return len(strings.TrimRight(strconv.FormatUint(n, 10), "0"))
+	mag := new(big.Int).Abs(n)
+	return len(strings.TrimRight(mag.String(), "0"))
 }
 
 func (s Num) String() string {
@@ -239,20 +240,27 @@ func (s Num) String() string {
 		)
 	}
 
+	if bi, ok := s.val.(*big.Int); ok {
+		return formatTable(
+			"type", "int",
+			"dec", bi.String(),
+			"hex", fmt.Sprintf("%#x", bi),
+			"oct", fmt.Sprintf("%#o", bi),
+			"bin", fmt.Sprintf("%#b", bi),
+			"sigfigs", fmt.Sprintf("%d (bin), %d (dec)", binSigFigsBig(bi), decSigFigsBig(bi)),
+		)
+	}
+
 	var val any
-	var mag uint64
+	var mag *big.Int
 	if s.CanInt() {
 		d := s.Int()
 		val = d
-		if d < 0 {
-			mag = uint64(-d)
-		} else {
-			mag = uint64(d)
-		}
+		mag = big.NewInt(d)
 	} else {
 		d := s.Uint()
 		val = d
-		mag = d
+		mag = new(big.Int).SetUint64(d)
 	}
 
 	return formatTable(
@@ -261,7 +269,7 @@ func (s Num) String() string {
 		"hex", fmt.Sprintf("%#0*x", s.Bits()/4, val),
 		"oct", fmt.Sprintf("%#0*o", (s.Bits()+2)/3, val),
 		"bin", fmt.Sprintf("%#0*b", s.Bits(), val),
-		"sigfigs", fmt.Sprintf("%d (bin), %d (dec)", binSigFigs(mag), decSigFigs(mag)),
+		"sigfigs", fmt.Sprintf("%d (bin), %d (dec)", binSigFigsBig(mag), decSigFigsBig(mag)),
 	)
 }
 

@@ -51,6 +51,14 @@ func parseBitString(digits string, base, bitsPerDigit int) (BitString, error) {
 }
 
 func (n Num) OpBitStr() BitString {
+	if bi, ok := n.val.(*big.Int); ok {
+		if bi.Sign() >= 0 {
+			return newBitString(bi, max(bi.BitLen(), 1))
+		}
+		// Minimal two's-complement width preserving the sign bit.
+		w := new(big.Int).Sub(big.NewInt(-1), bi).BitLen() + 1
+		return newBitString(bi, w)
+	}
 	bits := new(big.Int).SetUint64(n.AsBits())
 	width := n.Bits()
 	if !n.typed && !n.CanFloat() {
@@ -230,6 +238,7 @@ func (b BitString) OpI8() Num  { return Num{int8(b.OpSext(8).bits.Uint64()), tru
 func (b BitString) OpI16() Num { return Num{int16(b.OpSext(16).bits.Uint64()), true} }
 func (b BitString) OpI32() Num { return Num{int32(b.OpSext(32).bits.Uint64()), true} }
 func (b BitString) OpI64() Num { return Num{int64(b.OpSext(64).bits.Uint64()), true} }
+func (b BitString) OpInt() Num { return Num{new(big.Int).Set(b.bits), false} }
 
 func (b BitString) OpFloatFromBits() Num {
 	switch b.len {

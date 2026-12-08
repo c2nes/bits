@@ -99,7 +99,8 @@
 // is_bitstr(x): 1 if x is a bitstring, 0 if x is a Num
 {
   :=x
-  x 64 << :: len x :: len 64 + ==
+  x x ^ :=z
+  z 1 << :: len z :: len 1 + ==
 }:=is_bitstr
 
 // is_float(x): 1 if x is float32 or float64, 0 otherwise
@@ -270,7 +271,7 @@
 // popcount(x): count the number of set bits in the top value on the stack
 {
   bits :=n 0
-  while({ n 0 > } { n 1 & u64 + n 1 >> =n })
+  while({ n 0 > } { n 1 & int + n 1 >> =n })
 }:=popcount
 
 // parity(x): 1 if popcount(x) is odd, 0 if even
@@ -285,7 +286,7 @@
 
 // bitlen(x): minimum number of bits required to represent unsigned x
 {
-  bits u64 :=n 0
+  bits :=n 0
   while({ n 0 > } { 1 + n 1 >> =n })
 }:=bitlen
 
@@ -390,7 +391,7 @@
   0 :=c
   1 :=i
   do_n(bs len {
-    c bs i at + =c
+    c bs i at int + =c
     i 1 + =i
   })
   c

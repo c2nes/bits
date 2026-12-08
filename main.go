@@ -9,6 +9,7 @@ import (
 	"io"
 	"log"
 	"math"
+	"math/big"
 	"math/bits"
 	"os"
 	"regexp"
@@ -63,6 +64,7 @@ const (
 	OpU16
 	OpU32
 	OpU64
+	OpInt
 	OpF32
 	OpF64
 	OpBits
@@ -128,6 +130,7 @@ var coreBuiltins = map[string]any{
 	"u16":   OpU16,
 	"u32":   OpU32,
 	"u64":   OpU64,
+	"int":   OpInt,
 	"bits":  OpBits,
 	"fbits": OpFloatFromBits,
 	"len":   OpLen,
@@ -186,21 +189,25 @@ func (op Op) String() string {
 	return fmt.Sprintf("op(%d)", int(op))
 }
 
+func parseBigInt(s string, base, prefixLen int) (any, error) {
+	neg := strings.HasPrefix(s, "-")
+	digits := strings.TrimPrefix(strings.TrimPrefix(s, "-"), "+")[prefixLen:]
+	if neg {
+		digits = "-" + digits
+	}
+	v, ok := new(big.Int).SetString(digits, base)
+	if !ok {
+		return nil, fmt.Errorf("invalid integer %q", s)
+	}
+	return v, nil
+}
+
 func parseDec(s string) (any, error) {
 	s = strings.ReplaceAll(s, "_", "")
-	float := strings.ContainsAny(s, ".eE")
-	if float {
+	if strings.ContainsAny(s, ".eE") {
 		return strconv.ParseFloat(s, 64)
 	}
-	neg := strings.HasPrefix(s, "-")
-	if neg {
-		return strconv.ParseInt(s, 10, 64)
-	}
-	v, err := strconv.ParseUint(s, 10, 64)
-	if errors.Is(err, strconv.ErrRange) {
-		return parseBitString(strings.TrimPrefix(s, "+"), 10, 0)
-	}
-	return v, err
+	return parseBigInt(s, 10, 0)
 }
 
 func parseHex(s string) (any, error) {
@@ -209,14 +216,7 @@ func parseHex(s string) (any, error) {
 	float := strings.ContainsAny(s, ".pP")
 
 	if !float {
-		if neg {
-			return strconv.ParseInt(s, 0, 64)
-		}
-		digits := strings.TrimPrefix(s, "+")[2:]
-		if len(digits) > 16 {
-			return parseBitString(digits, 16, 4)
-		}
-		return strconv.ParseUint(s, 0, 64)
+		return parseBigInt(s, 16, 2)
 	}
 
 	idxWhole := 2
@@ -264,14 +264,7 @@ func parseBin(s string) (any, error) {
 	float := strings.ContainsAny(s, ".pP")
 
 	if !float {
-		if neg {
-			return strconv.ParseInt(s, 0, 64)
-		}
-		digits := strings.TrimPrefix(s, "+")[2:]
-		if len(digits) > 64 {
-			return parseBitString(digits, 2, 1)
-		}
-		return strconv.ParseUint(s, 0, 64)
+		return parseBigInt(s, 2, 2)
 	}
 
 	idxWhole := 2
@@ -440,7 +433,7 @@ func popToken(script string) (any, string, error) {
 		if !hasTokenBoundary(script, len(s)) {
 			return syntaxError(script)
 		}
-		length, err := strconv.ParseUint(s[2:], 10, 64)
+		length, err := parseBigInt(s[2:], 10, 0)
 		if err != nil {
 			return nil, "", err
 		}
@@ -452,11 +445,11 @@ func popToken(script string) (any, string, error) {
 			return syntaxError(script)
 		}
 		parts := strings.Split(s[1:], ":")
-		hi, err := strconv.ParseUint(parts[0], 10, 64)
+		hi, err := parseBigInt(parts[0], 10, 0)
 		if err != nil {
 			return nil, "", err
 		}
-		length, err := strconv.ParseUint(parts[1], 10, 64)
+		length, err := parseBigInt(parts[1], 10, 0)
 		if err != nil {
 			return nil, "", err
 		}
@@ -467,7 +460,7 @@ func popToken(script string) (any, string, error) {
 		if !hasTokenBoundary(script, len(s)) {
 			return syntaxError(script)
 		}
-		length, err := strconv.ParseUint(s[1:], 10, 64)
+		length, err := parseBigInt(s[1:], 10, 0)
 		if err != nil {
 			return nil, "", err
 		}
@@ -613,6 +606,9 @@ func (s *Stack) Top() any {
 func formatShort(v any) string {
 	switch x := v.(type) {
 	case Num:
+		if _, ok := x.val.(*big.Int); ok {
+			return fmt.Sprintf("%v (int)", x.val)
+		}
 		return fmt.Sprintf("%v (%T)", x.val, x.val)
 	case BitString:
 		return x.Short()
@@ -807,7 +803,7 @@ func (s *CallStack) GetBuiltin(b OpBuiltinVar) any {
 	top := s.frames[len(s.frames)-1]
 	switch b {
 	case '#':
-		return Num{uint64(s.stack.Len()), false}
+		return Num{big.NewInt(int64(s.stack.Len())), false}
 	case '_':
 		if len(s.frames) <= 1 {
 			panic("$_ used outside block")
@@ -851,7 +847,7 @@ func dispatchUnaryOp[R any](stack *Stack, op string, numFn func(Num) Num, bsFn f
 }
 
 func popConditionTruthy(stack *Stack) bool {
-	zero := Num{uint64(0), false}
+	zero := Num{big.NewInt(0), false}
 	switch x := stack.Pop().(type) {
 	case Num:
 		return x.OpNe(zero).AsUint() != 0
@@ -893,7 +889,7 @@ func runOp(v Op, stack *Stack, callStack *CallStack, callTargets *[]any) bool {
 		dispatchBinaryOp(stack, "%", Num.OpMod, BitString.OpMod)
 	case OpExp:
 		if stack.Len() >= 2 {
-			if exp, ok := stack.Top().(Num); ok && exp.CanInt() && exp.Int() < 0 {
+			if exp, ok := stack.Top().(Num); ok && exp.isSignedInt() && exp.toBigInt().Sign() < 0 {
 				if bs, ok := stack.s[len(stack.s)-2].(BitString); ok {
 					stack.Pop()
 					stack.Pop()
@@ -949,6 +945,8 @@ func runOp(v Op, stack *Stack, callStack *CallStack, callTargets *[]any) bool {
 		dispatchUnaryOp(stack, "u32", Num.OpU32, BitString.OpU32)
 	case OpU64:
 		dispatchUnaryOp(stack, "u64", Num.OpU64, BitString.OpU64)
+	case OpInt:
+		dispatchUnaryOp(stack, "int", Num.OpInt, BitString.OpInt)
 	case OpF32:
 		stack.Push(stack.PopNum().OpF32())
 	case OpF64:
@@ -968,7 +966,7 @@ func runOp(v Op, stack *Stack, callStack *CallStack, callTargets *[]any) bool {
 	case OpBitStr:
 		stack.Push(stack.PopAsBitStr("bstr"))
 	case OpLen:
-		stack.Push(Num{uint64(stack.PopBitStr().Len()), false})
+		stack.Push(Num{big.NewInt(int64(stack.PopBitStr().Len())), false})
 	case OpConcat:
 		x := stack.PopBitStr()
 		y := stack.PopBitStr()
@@ -997,13 +995,27 @@ func runOp(v Op, stack *Stack, callStack *CallStack, callTargets *[]any) bool {
 		stack.Push(m)
 	// Fast stdlib operations
 	case OpPopCount:
-		stack.Push(Num{uint64(bits.OnesCount64(stack.PopNum().OpBits().AsBits())), false})
+		n := stack.PopNum().OpBits()
+		if bi, ok := n.val.(*big.Int); ok {
+			count := 0
+			for _, word := range bi.Bits() {
+				count += bits.OnesCount(uint(word))
+			}
+			stack.Push(Num{big.NewInt(int64(count)), false})
+		} else {
+			stack.Push(Num{big.NewInt(int64(bits.OnesCount64(n.AsBits()))), false})
+		}
 	case OpBitLen:
-		stack.Push(Num{uint64(bits.Len64(stack.PopNum().OpBits().AsBits())), false})
+		n := stack.PopNum().OpBits()
+		if bi, ok := n.val.(*big.Int); ok {
+			stack.Push(Num{big.NewInt(int64(bi.BitLen())), false})
+		} else {
+			stack.Push(Num{big.NewInt(int64(bits.Len64(n.AsBits()))), false})
+		}
 	case OpClz:
-		stack.Push(Num{uint64(bits.LeadingZeros64(stack.PopNum().OpBits().AsBits())), false})
+		stack.Push(Num{big.NewInt(int64(bits.LeadingZeros64(stack.PopNum().OpBits().AsBits()))), false})
 	case OpCtz:
-		stack.Push(Num{uint64(bits.TrailingZeros64(stack.PopNum().OpBits().AsBits())), false})
+		stack.Push(Num{big.NewInt(int64(bits.TrailingZeros64(stack.PopNum().OpBits().AsBits()))), false})
 	case OpBswap16:
 		stack.Push(Num{bits.ReverseBytes16(uint16(stack.PopNum().AsUint())), true})
 	case OpBswap32:
@@ -1013,16 +1025,16 @@ func runOp(v Op, stack *Stack, callStack *CallStack, callTargets *[]any) bool {
 	case OpBitRev:
 		stack.Push(Num{bits.Reverse64(stack.PopNum().AsBits()), true})
 	case OpBPopCount:
-		stack.Push(Num{uint64(stack.PopBitStr().PopCount()), false})
+		stack.Push(Num{big.NewInt(int64(stack.PopBitStr().PopCount())), false})
 	case OpBClz:
 		bs := stack.PopBitStr()
-		stack.Push(Num{uint64(bs.Len() - bs.bits.BitLen()), false})
+		stack.Push(Num{big.NewInt(int64(bs.Len() - bs.bits.BitLen())), false})
 	case OpBCtz:
 		bs := stack.PopBitStr()
 		if bs.bits.Sign() == 0 {
-			stack.Push(Num{uint64(bs.Len()), false})
+			stack.Push(Num{big.NewInt(int64(bs.Len())), false})
 		} else {
-			stack.Push(Num{uint64(bs.bits.TrailingZeroBits()), false})
+			stack.Push(Num{big.NewInt(int64(bs.bits.TrailingZeroBits())), false})
 		}
 	// Printing
 	case OpPrint:
@@ -1099,7 +1111,7 @@ func run(stack *Stack, globals map[string]any, input func() (string, error)) (sk
 			switch v := tok.(type) {
 			case int8, int16, int32, int64,
 				uint8, uint16, uint32, uint64,
-				float32, float64:
+				float32, float64, *big.Int:
 				tok = Num{v, false}
 			}
 

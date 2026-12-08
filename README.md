@@ -148,11 +148,11 @@ Arbitrary-width bit sequences (`bitstr[N]`, displayed MSB-to-LSB left-to-right, 
 ```
 
 - Bitwise `&`, `|`, `^` and slicing (`:N`, `:hi:len` / `slice`) implicitly zero-pad above the MSB when widening (`:hi:len` requires `len <= hi`, while `::N` requires `N <= len(x)`).
-- Arithmetic (`+`, `-`, `*`, `/`, `%`, `**`, `neg`, `succ`, `pred`, `ulp`) works on `bitstr` values and mixed `bitstr`/`Num` operands. Result width is `max(input widths, result.BitLen())` (wrapping negative `-` / `neg` / `pred` two's-complement to `max(input widths)`), and untyped non-float numbers convert via `bstr`/`::` at their minimal bit length `max(BitLen(), 1)` while typed numbers keep their explicit width.
-- Non-negative binary (`0b...`), hex (`0x...`), and decimal integer literals overflowing 64 bits automatically become `bitstr[N]` values instead of failing or truncating.
+- Arithmetic (`+`, `-`, `*`, `/`, `%`, `**`, `neg`, `succ`, `pred`, `ulp`) works on `bitstr` values and mixed `bitstr`/`Num` operands. Result width is `max(input widths, result.BitLen())` (wrapping negative `-` / `neg` / `pred` two's-complement to `max(input widths)`), and untyped non-float numbers convert via `bstr`/`::` at their minimal bit length (`max(BitLen(), 1)` for non-negative `int`, or minimal two's-complement width preserving the sign bit for negative `int`) while typed numbers keep their explicit width.
+- Binary (`0b...`), hex (`0x...`), and decimal integer literals are arbitrary-precision untyped `int` values that never silently wrap or overflow (`0 1 -` is `-1`, `2 100 **` is `2^100`). Append `:N` or `::` (e.g. `0b0010_1:5` or `18446744073709551616::`) when you want a `bitstr[N]` value.
 - Comparisons (`==`, `!=`, `<`, `<=`, `>`, `>=`) compare bit strings MSB-first lexicographically, breaking prefix ties by shorter length (`0b10:2 < 0b100:3`). Use `bs_ucmp` in `stdlib.bits` for zero-left-padded unsigned numeric comparison across mismatched widths.
 - `~` preserves the bit string's width; on bit strings `<<` zero-pads and increases width by `n`, while `>>` drops the lowest `n` bits.
-- `i8`–`i64` sign-extend (or truncate), `u8`–`u64` zero-extend/truncate, and `fbits` reinterprets 32- or 64-bit bit strings as floats.
+- `i8`–`i64` sign-extend (or truncate), `u8`–`u64` zero-extend/truncate, `int` converts any number (truncating finite floats toward zero) or `bitstr` to an arbitrary-precision untyped `int`, and `fbits` reinterprets 32- or 64-bit bit strings as floats.
 
 ## Variables and blocks
 
@@ -169,7 +169,7 @@ Builtins and user definitions share the same lexical namespace. Identifiers may 
 
 | Variable | Aliases | Description |
 | -------- | ------- | ----------- |
-| `$#`     |         | Current stack depth (as an untyped `uint64`). |
+| `$#`     |         | Current stack depth (as an untyped `int`). |
 | `$_`     |         | The currently executing block (for anonymous recursion). |
 | `$^`     |         | Return handle for the currently executing block (save as `$^ :=ret` to unwind nested `@?`/`while`). |
 
@@ -236,12 +236,13 @@ Defined in [stdlib.bits](stdlib.bits):
 | `u16`   |                 | Convert to unsigned 16 bit integer.                                   |
 | `u32`   |                 | Convert to unsigned 32 bit integer.                                   |
 | `u64`   |                 | Convert to unsigned 64 bit integer.                                   |
+| `int`   |                 | Convert number (truncating finite floats toward zero) or `bitstr` to arbitrary-width untyped `int`. |
 | `f32`   |                 | Convert to 32 bit float.                                              |
 | `f64`   |                 | Convert to 64 bit float.                                              |
 | `bits`  |                 | Convert input to bits (`Num` stays unsigned `Num`).                   |
 | `fbits` | `floatfrombits` | Convert bit input (`Num` or 32/64-bit `bitstr`) to a float.           |
 | `::`    | `bstr`          | Convert input to `bitstr` (`:: N` extracts high `N` bits; `bstr` in `stdlib.bits`). |
-| `len`   |                 | Bit width of a `bitstr` as `uint64`.                                  |
+| `len`   |                 | Bit width of a `bitstr` as `int`.                                     |
 | `slice` | `::N`, `:hi:len`| `x hi n slice`: extract `n` bits from 1-based LSB index `hi` down (`::N` = high `N`). |
 | `zext`  | `:N`            | `bs w zext`: zero-extend or truncate `bs` (low `w` bits) to `w` bits. |
 | `sext`  |                 | `bs w sext`: sign-extend or truncate `bs` to `w` bits.                |
