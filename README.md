@@ -179,6 +179,8 @@ Defined in [stdlib.bits](stdlib.bits):
 
 | Constant        | Value                      |
 | --------------- | -------------------------- |
+| `false`         | `0`                        |
+| `true`          | `1`                        |
 | `i64min`        | `-9223372036854775808`     |
 | `i64max`        | `9223372036854775807`      |
 | `u64min`        | `0`                        |
@@ -274,10 +276,28 @@ Defined in [stdlib.bits](stdlib.bits):
 | `nip`       | `a b nip`               | Drop the second item (`b`).                                         |
 | `tuck`      | `a b tuck`              | Copy the top item below the second (`b a b`).                       |
 | `clear`     | `clear`                 | Drop all values from the stack.                                     |
-| `reduce`    | `init { op } reduce`    | Fold all values on the stack with `op` (`init` if empty).           |
-| `sum`       | `sum`                   | Sum all values on the stack (`0` if empty).                         |
-| `prod`      | `prod`                  | Multiply all values on the stack (`1` if empty).                    |
-| `avg`       | `avg`                   | Arithmetic mean of all values on the stack (`0` if empty).          |
+| `empty`     | `empty`                 | Push an empty sequence generator.                                   |
+| `cons`      | `x gen cons`            | Prepend `x` to sequence `gen`.                                      |
+| `slurp`     | `slurp`                 | Pop all items on the stack into a sequence (preserving push order). |
+| `slurp_n`   | `n slurp_n`             | Pop top `n` items from the stack into a sequence.                   |
+| `seq`       | `{ ... } seq`           | Execute block and return its pushed items as a sequence.            |
+| `range`     | `lo hi range`           | Lazy half-open integer sequence `[lo, hi)`.                         |
+| `nats`      | `start nats`            | Infinite lazy integer sequence starting at `start`.                 |
+| `map`       | `gen { fn } map`        | Lazily transform each element of `gen` with `fn`.                   |
+| `filter`    | `gen { pred } filter`   | Lazily keep elements of `gen` matching `pred`.                      |
+| `take`      | `gen n take`            | Lazily take at most `n` elements from `gen`.                        |
+| `skip`      | `gen n skip`            | Lazily drop the first `n` elements of `gen`.                        |
+| `zip`       | `a b zip`               | Lazily pair elements of `a` and `b` as two-item blocks `{ 'x 'y }`. |
+| `chain`     | `a b chain`             | Lazily concatenate `a` followed by `b`.                             |
+| `each`      | `gen { body } each`     | Execute `body` with each element of `gen` pushed onto the stack.    |
+| `reduce`    | `gen init { op } reduce`| Fold elements of `gen` from `init` using `op`.                      |
+| `sum`       | `gen sum`               | Sum all elements of `gen` (`0` if empty).                           |
+| `prod`      | `gen prod`              | Multiply all elements of `gen` (`1` if empty).                      |
+| `avg`       | `gen avg`               | Arithmetic mean of `gen` (`0` if empty).                            |
+| `count`     | `gen count`             | Count elements in `gen`.                                            |
+| `any`       | `gen { pred } any`      | `1` if any element of `gen` satisfies `pred` (`0` otherwise).       |
+| `all`       | `gen { pred } all`      | `1` if all elements of `gen` satisfy `pred` (`0` otherwise).        |
+| `spread`    | `gen spread`            | Push all elements of `gen` onto the stack.                          |
 | `abs`       | `x abs`                 | Absolute value of `x`.                                              |
 | `cmp`       | `a b cmp`               | `-1` if `a < b`, `0` if `a == b`, `1` if `a > b`.                   |
 | `min`       | `a b min`               | Smaller of `a` and `b`.                                             |

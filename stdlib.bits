@@ -29,6 +29,8 @@
 '@             :=call
 'fbits         :=floatfrombits
 '%             :=mod
+0              :=false
+1              :=true
 
 0 u64                    :=u64min
 0 u64 ~                  :=u64max
@@ -191,31 +193,196 @@
   do_n($# { drop })
 }:=clear
 
-// --- Stack aggregates ---
+// --- Sequences ---
 
-// reduce(init, op): fold all values on the stack using `op` (`init` if empty)
+// empty(): empty sequence generator
 {
-  :=op :=init
-  $# { init } @!
-  while({ $# 1 > } { op })
+  { empty false }
+}:=empty
+
+// cons(x, tail): prepend `x` to sequence `tail`
+{
+  :=(x next)
+  { 'x 'next true }
+}:=cons
+
+// slurp_n(n): pop top `n` items from the stack into a sequence (preserving push order)
+{
+  :=n
+  empty
+  while(
+    { n 0 > }
+    {
+      :=(x next)
+      { 'x 'next true }
+      n 1 - =n
+    }
+  )
+}:=slurp_n
+
+// slurp(): pop the entire stack into a sequence (preserving push order)
+{
+  $# slurp_n
+}:=slurp
+
+// seq(block): execute `block` and return its pushed items as a sequence
+{
+  $# 1 - :=base
+  @
+  $# base -
+  slurp_n
+}:=seq
+
+// range(lo, hi): lazy half-open integer sequence [lo, hi)
+{
+  :=(lo hi)
+  {
+    ifelse(lo hi < { 'lo range(lo 1 + hi) true } { empty false })
+  }
+}:=range
+
+// nats(start): infinite lazy integer sequence starting at `start`
+{
+  :=n
+  { 'n nats(n 1 +) true }
+}:=nats
+
+// map(gen, fn): lazily transform each element of `gen` with `fn`
+{
+  :=(gen fn)
+  {
+    ifelse(gen { :=(x next) 'x fn map('next 'fn) true } { false })
+  }
+}:=map
+
+// filter(gen, pred): lazily keep elements of `gen` matching `pred`
+{
+  :=(gen pred)
+  {
+    $^ :=ret
+    true :=ok
+    'gen :=next
+    while({ ok } {
+      next =(next ok)
+      ok {
+        :=x
+        'x pred { 'x filter('next 'pred) true ret } @?
+      } @?
+    })
+    empty false
+  }
+}:=filter
+
+// take(gen, n): lazily take at most `n` elements from `gen`
+{
+  :=(gen n)
+  {
+    ifelse(n 0 > {
+      ifelse(gen { :=(x next) 'x take('next n 1 -) true } { false })
+    } {
+      empty false
+    })
+  }
+}:=take
+
+// skip(gen, n): lazily drop the first `n` elements of `gen`
+{
+  :=(gen n)
+  {
+    'gen :=cur
+    'n :=left
+    true :=ok
+    while({ ok left 0 > & } {
+      cur =(cur ok)
+      ok { :=dropped left 1 - =left } @?
+    })
+    cur
+  }
+}:=skip
+
+// zip(a, b): lazily pair elements of `a` and `b` as two-item blocks `{ 'x 'y }`
+{
+  :=(a b)
+  {
+    a :=(na oka)
+    ifelse(oka {
+      :=xa
+      b :=(nb okb)
+      ifelse(okb {
+        :=xb
+        { 'xa 'xb } zip('na 'nb) true
+      } {
+        empty false
+      })
+    } {
+      empty false
+    })
+  }
+}:=zip
+
+// chain(a, b): lazily concatenate sequence `a` followed by `b`
+{
+  :=(a b)
+  {
+    ifelse(a { :=(x next) 'x chain('next 'b) true } { drop b })
+  }
+}:=chain
+
+// each(gen, body): execute `body` with each element of `gen` on top of the stack
+{
+  :=(gen body)
+  gen :=(next ok)
+  while({ ok } { body next =(next ok) })
+}:=each
+
+// reduce(gen, init, op): fold elements of `gen` starting from `init` using `op`
+{
+  :=(gen init op)
+  'init
+  'gen 'op each
 }:=reduce
 
-// sum(): sum all values in the stack (0 if empty)
+// sum(gen): sum all elements of `gen` (0 if empty)
 {
-  reduce(0 '+)
+  0 '+ reduce
 }:=sum
 
-// prod(): multiply all values in the stack (1 if empty)
+// prod(gen): multiply all elements of `gen` (1 if empty)
 {
-  reduce(1 '*)
+  1 '* reduce
 }:=prod
 
-// avg(): arithmetic mean of all values in the stack (0 if empty)
+// avg(gen): arithmetic mean of all elements of `gen` (0 if empty)
 {
-  $# :=n
-  sum
+  :=gen
+  0 :=n
+  0 'gen { + n 1 + =n } each
   n { f64 n / } @?
 }:=avg
+
+// count(gen): count elements in `gen`
+{
+  0 swap { drop 1 + } each
+}:=count
+
+// any(gen, pred): 1 if any element of `gen` satisfies `pred`, 0 otherwise
+{
+  :=(gen pred) $^ :=ret
+  'gen { pred { true ret } @? } each
+  false
+}:=any
+
+// all(gen, pred): 1 if all elements of `gen` satisfy `pred`, 0 otherwise
+{
+  :=(gen pred) $^ :=ret
+  'gen { pred ! { false ret } @? } each
+  true
+}:=all
+
+// spread(gen): push all elements of `gen` onto the stack
+{
+  {} each
+}:=spread
 
 // --- Arithmetic & math ---
 

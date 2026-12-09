@@ -330,14 +330,16 @@ func TestStdlibSum(t *testing.T) {
 		script        string
 		expectedStack []any
 	}{
-		{"empty stack", "sum", []any{bi(0)}},
-		{"single value", "42 sum", []any{bi(42)}},
-		{"single float32", "1.5 f32 sum", []any{float32(1.5)}},
-		{"multiple ints", "1 2 3 4 5 sum", []any{bi(15)}},
-		{"negative ints", "10 -3 -2 sum", []any{bi(5)}},
-		{"mixed int and float", "1 2.5 3 sum", []any{float64(6.5)}},
-		{"typed int32", "10 i32 20 i32 30 i32 sum", []any{int32(60)}},
-		{"inside do_n", "3 { 1 2 sum } do_n", []any{bi(9)}},
+		{"empty stack", "slurp sum", []any{bi(0)}},
+		{"empty seq", "empty sum", []any{bi(0)}},
+		{"single value", "42 slurp sum", []any{bi(42)}},
+		{"single float32", "1.5 f32 slurp sum", []any{float32(1.5)}},
+		{"multiple ints", "1 2 3 4 5 slurp sum", []any{bi(15)}},
+		{"seq sum preserves below", "99 { 1 2 3 } seq sum", []any{bi(99), bi(6)}},
+		{"negative ints", "10 -3 -2 slurp sum", []any{bi(5)}},
+		{"mixed int and float", "1 2.5 3 slurp sum", []any{float64(6.5)}},
+		{"typed int32", "10 i32 20 i32 30 i32 slurp sum", []any{int32(60)}},
+		{"inside do_n", "0 do_n(3 { { 1 2 } seq sum + })", []any{bi(9)}},
 	})
 }
 
@@ -398,15 +400,55 @@ func TestStdlibControlAndStack(t *testing.T) {
 		{"tuck", "1 2 tuck", []any{bi(2), bi(1), bi(2)}},
 		{"clear", "1 2 3 clear", []any{}},
 		{"clear empty", "clear", []any{}},
-		{"prod empty", "prod", []any{bi(1)}},
-		{"prod values", "2 3 4 prod", []any{bi(24)}},
-		{"reduce empty", "reduce(99 { + })", []any{bi(99)}},
-		{"reduce bitwise or", "1 2 4 reduce(0 { | })", []any{bi(7)}},
-		{"reduce quoted builtin", "1 2 3 reduce(0 '+)", []any{bi(6)}},
-		{"reduce quoted xor", "1 3 2 reduce(0 '^)", []any{bi(0)}},
-		{"avg empty", "avg", []any{bi(0)}},
-		{"avg ints", "1 2 avg", []any{float64(1.5)}},
-		{"avg three", "10 20 30 avg", []any{float64(20)}},
+		{"prod empty", "empty prod", []any{bi(1)}},
+		{"prod values", "2 3 4 slurp prod", []any{bi(24)}},
+		{"reduce empty", "reduce(empty 99 { + })", []any{bi(99)}},
+		{"reduce bitwise or", "1 2 4 slurp reduce(0 { | })", []any{bi(7)}},
+		{"reduce quoted builtin", "1 2 3 slurp reduce(0 '+)", []any{bi(6)}},
+		{"reduce quoted xor", "1 3 2 slurp reduce(0 '^)", []any{bi(0)}},
+		{"avg empty", "empty avg", []any{bi(0)}},
+		{"avg ints", "1 2 slurp avg", []any{float64(1.5)}},
+		{"avg three", "10 20 30 slurp avg", []any{float64(20)}},
+	})
+}
+
+func TestStdlibSeq(t *testing.T) {
+	runWithStdlib(t, []struct {
+		name          string
+		script        string
+		expectedStack []any
+	}{
+		{"empty count", "empty count", []any{bi(0)}},
+		{"empty spread", "99 empty spread", []any{bi(99)}},
+		{"cons", "cons(10 cons(20 empty)) spread", []any{bi(10), bi(20)}},
+		{"slurp_n partial", "99 10 20 30 2 slurp_n spread", []any{bi(99), bi(10), bi(20), bi(30)}},
+		{"slurp_n preserves bottom sum", "99 10 20 30 2 slurp_n sum", []any{bi(99), bi(10), bi(50)}},
+		{"seq nested blocks", "{ { 1 } { 2 } } seq { @ } each", []any{bi(1), bi(2)}},
+		{"seq empty", "{ } seq count", []any{bi(0)}},
+		{"range empty", "range(5 5) count", []any{bi(0)}},
+		{"range inverted", "range(5 2) count", []any{bi(0)}},
+		{"range spread", "range(1 5) spread", []any{bi(1), bi(2), bi(3), bi(4)}},
+		{"nats take", "nats(1) take(4) spread", []any{bi(1), bi(2), bi(3), bi(4)}},
+		{"nats take zero", "nats(1) take(0) count", []any{bi(0)}},
+		{"map", "range(1 4) map({ 10 * }) spread", []any{bi(10), bi(20), bi(30)}},
+		{"filter", "nats(1) filter({ 2 % 0 == }) map({ dup * }) take(4) sum", []any{bi(120)}},
+		{"filter all false", "range(1 5) filter({ 10 > }) count", []any{bi(0)}},
+		{"filter persistent", "range(1 6) filter({ 2 % 0 == }) :=evens 'evens sum 'evens sum", []any{bi(6), bi(6)}},
+		{"skip", "nats(1) skip(3) take(3) spread", []any{bi(4), bi(5), bi(6)}},
+		{"skip past end", "range(1 3) skip(10) count", []any{bi(0)}},
+		{"skip persistent", "range(1 5) skip(2) :=s 's sum 's sum", []any{bi(7), bi(7)}},
+		{"zip", "zip(range(1 4) nats(10)) map({ @ + }) spread", []any{bi(11), bi(13), bi(15)}},
+		{"zip uneven", "zip(range(1 6) range(10 12)) map({ @ * }) spread", []any{bi(10), bi(22)}},
+		{"chain", "chain(range(1 3) range(10 12)) spread", []any{bi(1), bi(2), bi(10), bi(11)}},
+		{"chain empty left", "chain(empty range(1 3)) spread", []any{bi(1), bi(2)}},
+		{"each preserves stack", "100 { 1 2 3 } seq { + } each", []any{bi(106)}},
+		{"each nested", "{ 1 2 } seq { :=a { 10 20 } seq { 'a + } each } each", []any{bi(11), bi(21), bi(12), bi(22)}},
+		{"any true infinite", "nats(1) any({ 5 > })", []any{bi(1)}},
+		{"any false finite", "range(1 5) any({ 10 > })", []any{bi(0)}},
+		{"all false infinite", "nats(1) all({ 5 < })", []any{bi(0)}},
+		{"all true finite", "range(1 5) all({ 0 > })", []any{bi(1)}},
+		{"all empty", "empty all({ 0 > })", []any{bi(1)}},
+		{"false and true constants", "false true", []any{bi(0), bi(1)}},
 	})
 }
 
